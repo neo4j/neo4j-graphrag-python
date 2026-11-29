@@ -137,13 +137,13 @@ To use VertexAI, instantiate the `VertexAILLM` class:
 .. code:: python
 
     from neo4j_graphrag.llm import VertexAILLM
-    from vertexai.generative_models import GenerationConfig
 
-    generation_config = GenerationConfig(temperature=0.0)
-    llm = VertexAILLM(
-        model_name="gemini-2.5-flash", generation_config=generation_config
-    )
+    llm = VertexAILLM(model_name="gemini-3.8-flash")
     llm.invoke("say something")
+
+Gemini 3.8 Flash ignores custom sampling settings (``temperature``,
+``top_p``, and ``top_k``). This example uses the model's default
+reasoning level (medium). Choose a Vertex AI location where the model is available.
 
 
 .. note::
@@ -405,9 +405,9 @@ VertexAI uses `GenerationConfig` with `response_mime_type` and `response_schema`
         name: str
         age: int
 
-    llm = VertexAILLM(model_name="gemini-2.5-flash")
+    llm = VertexAILLM(model_name="gemini-3.8-flash")
     messages = [LLMMessage(role="user", content="Extract: John is 30.")]
-    response = llm.invoke(messages, response_format=Person, temperature=0)
+    response = llm.invoke(messages, response_format=Person)
     person = Person.model_validate_json(response.content)
 
 
