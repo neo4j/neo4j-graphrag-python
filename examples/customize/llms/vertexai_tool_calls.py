@@ -7,6 +7,7 @@ import asyncio
 from typing import Optional
 
 from dotenv import load_dotenv
+from vertexai.generative_models import GenerationConfig
 
 from neo4j_graphrag.llm import VertexAILLM
 from neo4j_graphrag.llm.types import ToolCallResponse
@@ -99,8 +100,10 @@ def process_tool_call(response: ToolCallResponse) -> str:
 
 async def main() -> None:
     # Initialize the VertexAI LLM
+    generation_config = GenerationConfig(temperature=0.0)
     llm = VertexAILLM(
         model_name="gemini-3.8-flash",
+        generation_config=generation_config,
         # tool_config=ToolConfig(
         #     function_calling_config=ToolConfig.FunctionCallingConfig(
         #         mode=ToolConfig.FunctionCallingConfig.Mode.ANY,

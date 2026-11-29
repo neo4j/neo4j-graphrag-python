@@ -49,7 +49,9 @@ print("=" * 60)
 # V1: Use generation_config
 llm_v1 = VertexAILLM(
     model_name="gemini-3.8-flash",
-    generation_config=GenerationConfig(response_mime_type="application/json"),
+    generation_config=GenerationConfig(
+        response_mime_type="application/json", temperature=0
+    ),
 )
 
 # V1 requires string input
@@ -80,8 +82,8 @@ messages = [
     )
 ]
 
-# Pass response_format directly to invoke()
-response_v2 = llm_v2.invoke(messages, response_format=Movie)
+# Pass response_format and temperature directly to invoke()
+response_v2 = llm_v2.invoke(messages, response_format=Movie, temperature=0)
 
 # Parse and validate in one step
 movie = Movie.model_validate_json(response_v2.content)
@@ -110,6 +112,8 @@ movie_schema = {
 }
 
 # Pass JSON schema as response_format
-response_v2_schema = llm_v2.invoke(messages, response_format=movie_schema)
+response_v2_schema = llm_v2.invoke(
+    messages, response_format=movie_schema, temperature=0
+)
 
 print(f"Response: {response_v2_schema.content}")

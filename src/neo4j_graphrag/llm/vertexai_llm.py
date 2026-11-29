@@ -133,8 +133,12 @@ class VertexAILLM(LLMBase):
     .. code-block:: python
 
         from neo4j_graphrag.llm import VertexAILLM
+        from vertexai.generative_models import GenerationConfig
 
-        llm = VertexAILLM(model_name="gemini-3.8-flash")
+        generation_config = GenerationConfig(temperature=0.0)
+        llm = VertexAILLM(
+            model_name="gemini-3.8-flash", generation_config=generation_config
+        )
         llm.invoke("Who is the mother of Paul Atreides?")
     """
 

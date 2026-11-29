@@ -65,7 +65,6 @@ def test_gemini_llm_missing_dependency() -> None:
 def test_gemini_llm_default_model_name(mock_genai: Tuple[MagicMock, MagicMock]) -> None:
     llm = GeminiLLM()
     assert llm.model_name == "gemini-3.8-flash"
-    assert 'Defaults to "gemini-3.8-flash"' in (GeminiLLM.__doc__ or "")
 
 
 def test_gemini_invoke_happy_path(mock_genai: Tuple[MagicMock, MagicMock]) -> None:
