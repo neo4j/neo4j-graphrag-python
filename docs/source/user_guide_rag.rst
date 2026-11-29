@@ -137,12 +137,8 @@ To use VertexAI, instantiate the `VertexAILLM` class:
 .. code:: python
 
     from neo4j_graphrag.llm import VertexAILLM
-    from vertexai.generative_models import GenerationConfig
 
-    generation_config = GenerationConfig(temperature=0.0)
-    llm = VertexAILLM(
-        model_name="gemini-3.8-flash", generation_config=generation_config
-    )
+    llm = VertexAILLM(model_name="gemini-3.8-flash")
     llm.invoke("say something")
 
 
@@ -392,7 +388,7 @@ OpenAI supports Pydantic models, JSON schemas, and JSON object mode. **Important
 VertexAI Structured Output
 ---------------------------
 
-VertexAI uses `GenerationConfig` with `response_mime_type` and `response_schema` internally when `response_format` is passed to `invoke()`. Both Pydantic models and JSON schemas are supported. **Important**: Additional `GenerationConfig` parameters (e.g., `temperature`, `max_output_tokens`) can be passed as kwargs to `invoke()`.
+VertexAI uses `GenerationConfig` with `response_mime_type` and `response_schema` internally when `response_format` is passed to `invoke()`. Both Pydantic models and JSON schemas are supported. **Important**: Additional `GenerationConfig` parameters (e.g., `max_output_tokens`) can be passed as kwargs to `invoke()`.
 
 .. code:: python
 
@@ -407,7 +403,7 @@ VertexAI uses `GenerationConfig` with `response_mime_type` and `response_schema`
 
     llm = VertexAILLM(model_name="gemini-3.8-flash")
     messages = [LLMMessage(role="user", content="Extract: John is 30.")]
-    response = llm.invoke(messages, response_format=Person, temperature=0)
+    response = llm.invoke(messages, response_format=Person)
     person = Person.model_validate_json(response.content)
 
 
