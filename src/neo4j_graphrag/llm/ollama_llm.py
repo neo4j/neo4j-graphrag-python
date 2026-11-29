@@ -308,11 +308,11 @@ class OllamaLLM(LLMBase):
                 "OllamaLLM does not currently support structured output"
             )
         try:
+            params = {**self.model_params, **kwargs}
             response = await self.async_client.chat(
                 model=self.model_name,
                 messages=self.get_messages_v2(input),
-                **self.model_params,
-                **kwargs,
+                **params,
             )
             content = response.message.content or ""
             usage = None

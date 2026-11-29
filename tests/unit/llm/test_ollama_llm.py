@@ -14,7 +14,7 @@
 #  limitations under the License.
 import warnings
 from typing import Any, List, cast
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import ollama
 import pytest
@@ -800,6 +800,37 @@ async def test_ollama_llm_ainvoke_does_not_nest_options(mock_import: Mock) -> No
 
     for call in async_chat.call_args_list:
         assert call.kwargs["options"] == options
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_ollama_llm_ainvoke_v2_kwargs_override_model_params(
+    mock_import: Mock,
+) -> None:
+    mock_ollama = get_mock_ollama()
+    mock_import.return_value = mock_ollama
+    async_chat = AsyncMock(return_value=MagicMock(message=MagicMock(content="ok")))
+    mock_ollama.AsyncClient.return_value.chat = async_chat
+    llm = OllamaLLM(
+        "llama3.2",
+        model_params={
+            "options": {"temperature": 0.3},
+            "format": "",
+            "keep_alive": "5m",
+        },
+    )
+    messages: list[LLMMessage] = [{"role": "user", "content": "hi"}]
+    options = {"temperature": 0.7}
+
+    await llm.ainvoke(messages, options=options, format="json")
+
+    async_chat.assert_awaited_once_with(
+        model="llama3.2",
+        messages=[mock_ollama.Message.return_value],
+        options=options,
+        format="json",
+        keep_alive="5m",
+    )
 
 
 async def _async_result(value: Any) -> Any:
