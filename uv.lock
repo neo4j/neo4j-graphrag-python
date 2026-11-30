@@ -24,7 +24,7 @@ conflicts = [[
 ]]
 
 [options]
-exclude-newer = "2026-11-23T13:49:02.387548178Z"
+exclude-newer = "2026-11-23T13:58:31.090083Z"
 exclude-newer-span = "P1W"
 
 [options.exclude-newer-package]
@@ -4291,7 +4291,7 @@ requires-dist = [
     { name = "pinecone-client", marker = "extra == 'pinecone'", specifier = ">=4.1.0,<5.0.0" },
     { name = "pyarrow", marker = "extra == 'experimental'", specifier = ">=20.0.0" },
     { name = "pydantic", specifier = ">=2.6.3,<3.0.0" },
-    { name = "pypdf", specifier = ">=6.19.0,<7.0.0" },
+    { name = "pypdf", specifier = ">=6.19.0,<7.2.0" },
     { name = "python-dotenv", marker = "extra == 'examples'", specifier = ">=1.0.0,<2.0.0" },
     { name = "pyyaml", specifier = ">=6.0.3,<7.0.0" },
     { name = "qdrant-client", marker = "extra == 'qdrant'", specifier = ">=1.11.3,<2.0.0" },
