@@ -189,7 +189,9 @@ ParamFromEnvConfig
 EventType
 =========
 
-.. autoenum:: neo4j_graphrag.experimental.pipeline.notification.EventType
+.. autoclass:: neo4j_graphrag.experimental.pipeline.notification.EventType
+   :members:
+   :undoc-members:
 
 
 PipelineEvent
