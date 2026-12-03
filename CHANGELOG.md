@@ -2,6 +2,10 @@
 
 ## Next
 
+### Added
+
+- `AssetFeedEmbeddings`: embedder for the AssetFeed embeddings API, built on the OpenAI Python client (`openai` extra).
+
 ### Changed
 
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.

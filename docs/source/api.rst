@@ -300,6 +300,12 @@ VertexAIEmbeddings
 .. autoclass:: neo4j_graphrag.embeddings.vertexai.VertexAIEmbeddings
     :members:
 
+AssetFeedEmbeddings
+===================
+
+.. autoclass:: neo4j_graphrag.embeddings.assetfeed.AssetFeedEmbeddings
+    :members:
+
 MistralAIEmbeddings
 ===================
 

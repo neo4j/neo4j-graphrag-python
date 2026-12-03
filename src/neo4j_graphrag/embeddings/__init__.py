@@ -24,6 +24,7 @@ from neo4j_graphrag.utils.lazy_import import lazy_dir, lazy_getattr
 from .base import Embedder
 
 _LAZY_EXPORTS: dict[str, str] = {
+    "AssetFeedEmbeddings": ".assetfeed",
     "BedrockEmbeddings": ".bedrock",
     "CohereEmbeddings": ".cohere",
     "GeminiEmbedder": ".google_genai",
@@ -38,6 +39,7 @@ _LAZY_EXPORTS: dict[str, str] = {
 if TYPE_CHECKING:
     # Static-only mirror of _LAZY_EXPORTS so type checkers still resolve the
     # embedder classes; has no effect at runtime.
+    from .assetfeed import AssetFeedEmbeddings
     from .bedrock import BedrockEmbeddings
     from .cohere import CohereEmbeddings
     from .google_genai import GeminiEmbedder
@@ -58,6 +60,7 @@ __all__ = [
     "MistralAIEmbeddings",
     "CohereEmbeddings",
     "GeminiEmbedder",
+    "AssetFeedEmbeddings",
 ]
 
 

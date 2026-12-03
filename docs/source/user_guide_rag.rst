@@ -660,6 +660,7 @@ Currently, this package supports the following embedders:
 - :ref:`cohereembeddings`
 - :ref:`azureopenaiembeddings`
 - :ref:`ollamaembeddings`
+- :ref:`assetfeedembeddings`
 
 The `OpenAIEmbeddings` was illustrated previously. Here is how to use the `SentenceTransformerEmbeddings`:
 

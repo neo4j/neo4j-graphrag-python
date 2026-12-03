@@ -113,6 +113,7 @@ experimental component-graph pipeline used by `SimpleKGPipeline`). See also the
 - [MistralAI](./customize/embeddings/mistalai_embeddings.py)
 - [Cohere](./customize/embeddings/cohere_embeddings.py)
 - [Ollama](./customize/embeddings/ollama_embeddings.py)
+- [AssetFeed](./customize/embeddings/assetfeed_embeddings.py)
 - [Custom LLM](./customize/embeddings/custom_embeddings.py)
 
 
