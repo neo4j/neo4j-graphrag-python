@@ -61,7 +61,7 @@ the pip extra dependencies described below:
 
 - LLM providers (at least one is required for RAG and KG Builder Pipeline):
     - **ollama**: LLMs from Ollama
-    - **openai**: LLMs from OpenAI (including AzureOpenAI)
+    - **openai**: LLMs from OpenAI (including AzureOpenAI) and embeddings from AssetFeed
     - **google**: LLMs from Vertex AI
     - **google-genai**: LLMs and embeddings from Google Gemini
     - **cohere**: LLMs from Cohere

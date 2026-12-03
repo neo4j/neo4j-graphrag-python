@@ -108,7 +108,7 @@ List of extra dependencies:
 
 - LLM providers (at least one is required for RAG and KG Builder Pipeline):
     - **ollama**: LLMs from Ollama
-    - **openai**: LLMs from OpenAI (including AzureOpenAI)
+    - **openai**: LLMs from OpenAI (including AzureOpenAI) and embeddings from AssetFeed
     - **google**: LLMs from Vertex AI
     - **cohere**: LLMs from Cohere
     - **anthropic**: LLMs from Anthropic
