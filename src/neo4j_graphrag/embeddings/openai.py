@@ -36,8 +36,8 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
     def __init__(
         self,
         model: str = "text-embedding-ada-002",
-        dimensions: Optional[int] = None,
         rate_limit_handler: Optional[RateLimitHandler] = None,
+        dimensions: Optional[int] = None,
         **kwargs: Any,
     ) -> None:
         try:
@@ -69,7 +69,9 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         Args:
             text (str): The text to generate an embedding for.
             **kwargs (Any): Additional arguments to pass to the OpenAI
-                embedding generation function.
+                embedding generation function. If the embedder was created
+                with ``dimensions``, that value is sent with the request; a
+                ``dimensions`` passed here overrides it for this call.
         """
         try:
             embedding_params = kwargs.copy()
