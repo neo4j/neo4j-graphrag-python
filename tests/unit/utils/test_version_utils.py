@@ -72,9 +72,9 @@ def test_is_version_5_23_or_above(
     Ensures that the is_version_5_23_or_above function accurately determines if
     a given version is 5.23 or higher.
     """
-    assert (
-        is_version_5_23_or_above(version_tuple) == expected_result
-    ), f"Failed test case: {version_tuple}"
+    assert is_version_5_23_or_above(version_tuple) == expected_result, (
+        f"Failed test case: {version_tuple}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -92,9 +92,9 @@ def test_has_vector_index_support(
     Tests the has_vector_index_support function to confirm it correctly
     identifies if the given version and platform support vector indexing.
     """
-    assert (
-        has_vector_index_support(version_tuple) == expected_result
-    ), f"Failed test case: {version_tuple}"
+    assert has_vector_index_support(version_tuple) == expected_result, (
+        f"Failed test case: {version_tuple}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -115,9 +115,9 @@ def test_has_metadata_filtering_support(
     Tests the has_metadata_filtering_support function to confirm it correctly
     identifies if the given version and platform support vector index metadata filtering.
     """
-    assert (
-        has_metadata_filtering_support(version_tuple, is_aura) == expected_result
-    ), f"Failed test case: {version_tuple}, is_aura: {is_aura}"
+    assert has_metadata_filtering_support(version_tuple, is_aura) == expected_result, (
+        f"Failed test case: {version_tuple}, is_aura: {is_aura}"
+    )
 
 
 class TestGetVersionCached:
@@ -179,6 +179,16 @@ class TestSupportsSearchClause:
             ("2025.12.0", False),
             ("5.23.0", False),
             ("5.26.0", False),
+            # Aura does not keep a version scheme that tracks its engine:
+            # since the March 2025 release every Aura instance reports
+            # 5.27.0 via dbms.components() (a frozen constant for SemVer
+            # parsers), so only that exact version is SEARCH-capable.
+            # A >= comparison would also match year-based Aura strings such
+            # as 2025.x-aura, which are not SEARCH-capable.
+            ("5.27-aura", True),
+            ("5.26.0-aura", False),
+            ("2025.01-aura", False),
+            ("5.27.0", False),
         ],
     )
     def test_version_check(
