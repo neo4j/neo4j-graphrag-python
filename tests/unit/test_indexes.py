@@ -14,12 +14,14 @@
 #  limitations under the License.
 from __future__ import annotations
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import neo4j.exceptions
 import pytest
 from neo4j_graphrag.exceptions import Neo4jIndexError, Neo4jInsertionError
 from neo4j_graphrag.indexes import (
+    async_upsert_vector,
+    async_upsert_vector_on_relationship,
     create_fulltext_index,
     create_vector_index,
     drop_index_if_exists,
@@ -427,3 +429,33 @@ def test_upsert_vectors_inconsistent_embedding_sizes(driver: MagicMock) -> None:
             neo4j_database="neo4j",
         )
     assert str(exc_info.value) == "All embeddings must be of the same size"
+
+
+@pytest.mark.asyncio
+async def test_async_upsert_vector_parameters_match_query() -> None:
+    driver = MagicMock()
+    driver.execute_query = AsyncMock()
+    with pytest.warns(DeprecationWarning):
+        await async_upsert_vector(driver, 1, "embedding", [1.0, 2.0])
+    query, parameters = driver.execute_query.call_args.args
+    assert "$node_element_id" in query
+    assert parameters == {
+        "node_element_id": 1,
+        "embedding_property": "embedding",
+        "vector": [1.0, 2.0],
+    }
+
+
+@pytest.mark.asyncio
+async def test_async_upsert_vector_on_relationship_parameters_match_query() -> None:
+    driver = MagicMock()
+    driver.execute_query = AsyncMock()
+    with pytest.warns(DeprecationWarning):
+        await async_upsert_vector_on_relationship(driver, 2, "embedding", [1.0, 2.0])
+    query, parameters = driver.execute_query.call_args.args
+    assert "$rel_element_id" in query
+    assert parameters == {
+        "rel_element_id": 2,
+        "embedding_property": "embedding",
+        "vector": [1.0, 2.0],
+    }
