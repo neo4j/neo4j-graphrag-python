@@ -114,8 +114,7 @@ async def test_v1_without_structured_output() -> GraphSchema:
 
     # For VertexAI V1, use:
     # llm = VertexAILLM(
-    #     model_name="gemini-2.5-flash",
-    #     model_params={"temperature": 0}
+    #     model_name="gemini-3.8-flash",
     # )
 
     # Create extractor WITHOUT structured output (V1 default)
@@ -156,8 +155,7 @@ async def test_v2_with_structured_output() -> GraphSchema:
 
     # For VertexAI V2, use:
     # llm = VertexAILLM(
-    #     model_name="gemini-2.5-flash",
-    #     model_params={"temperature": 0}
+    #     model_name="gemini-3.8-flash",
     # )
 
     # Create extractor WITH structured output (V2)
