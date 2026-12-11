@@ -367,12 +367,111 @@ async def test_openai_embedder_max_concurrency_bounds_batch_chunks(
 
     embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
     result = await embedder.async_embed_documents(
-        [str(i) for i in range(8)], batch_size=2
+        [str(i) for i in range(8)], batch_size=2, max_documents=8
     )
 
     assert result == [[float(i)] for i in range(8)]
     assert create.await_count == 4
     assert peak <= 2
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_batch_requires_max_concurrency(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+
+    with pytest.raises(ValueError, match="max_concurrency"):
+        await embedder.async_embed_documents(["a", "b"], batch_size=1, max_documents=2)
+    with pytest.raises(ValueError, match="max_concurrency"):
+        async for _ in embedder.async_embed_document_chunks(["a", "b"], batch_size=1):
+            pass
+
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_negative_max_concurrency_fails_without_client(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=-1)
+
+    with pytest.raises(ValueError):
+        await embedder._create_embeddings(input="my text")
+
+    assert embedder._async_client is None
+    assert embedder._semaphore is None
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_documents_max_documents_bound(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+
+    with pytest.raises(ValueError, match="max_documents"):
+        await embedder.async_embed_documents(["a", "b", "c"], max_documents=2)
+    with pytest.raises(ValueError, match="max_documents"):
+        await embedder.async_embed_documents(["a"], max_documents=0)
+
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_document_chunks_ordered_and_bounded(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    in_flight = 0
+    peak = 0
+
+    async def fake_create(input: Any, model: str) -> MagicMock:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return MagicMock(data=[MagicMock(embedding=[float(input[0])], index=0)])
+
+    create = AsyncMock(side_effect=fake_create)
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    real_create_task = asyncio.create_task
+    worker_tasks: list[asyncio.Task[None]] = []
+
+    def counting_create_task(coro: Any, **kwargs: Any) -> asyncio.Task[None]:
+        task = real_create_task(coro, **kwargs)
+        worker_tasks.append(task)
+        return task
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    with patch("asyncio.create_task", side_effect=counting_create_task):
+        chunks = [
+            (start, vectors)
+            async for start, vectors in embedder.async_embed_document_chunks(
+                [str(i) for i in range(8)], batch_size=1
+            )
+        ]
+
+    assert chunks == [(i, [[float(i)]]) for i in range(8)]
+    assert create.await_count == 8
+    assert peak <= 2
+    # A fixed worker pool: 2 workers serve the 8 chunk requests
+    assert len(worker_tasks) == 2
 
 
 @pytest.mark.asyncio
@@ -384,7 +483,7 @@ async def test_openai_embedder_async_embed_documents_empty_list_without_async_cl
     mock_import.return_value = mock_openai
 
     embedder = OpenAIEmbeddings(api_key="my key")
-    result = await embedder.async_embed_documents([])
+    result = await embedder.async_embed_documents([], max_documents=10)
 
     assert result == []
     mock_openai.AsyncOpenAI.assert_not_called()
@@ -409,8 +508,8 @@ async def test_openai_embedder_async_embed_documents_preserves_input_order(
     )
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
-    embedder = OpenAIEmbeddings(api_key="my key")
-    result = await embedder.async_embed_documents(["a", "b", "c"])
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    result = await embedder.async_embed_documents(["a", "b", "c"], max_documents=3)
 
     assert result == [[1.0], [2.0], [3.0]]
 
@@ -430,8 +529,8 @@ async def test_openai_embedder_async_embed_documents_single_request_by_default(
     )
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
-    embedder = OpenAIEmbeddings(api_key="my key")
-    result = await embedder.async_embed_documents(texts)
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    result = await embedder.async_embed_documents(texts, max_documents=3)
 
     assert result == [[1.0, 2.0]] * 3
     create.assert_awaited_once_with(input=texts, model="text-embedding-ada-002")
@@ -458,9 +557,9 @@ async def test_openai_embedder_async_embed_documents_batch_size_splits_requests(
     create = AsyncMock(side_effect=side_effects)
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
-    embedder = OpenAIEmbeddings(api_key="my key")
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
     result = await embedder.async_embed_documents(
-        [f"text {i}" for i in range(8)], batch_size=3
+        [f"text {i}" for i in range(8)], batch_size=3, max_documents=8
     )
 
     assert result == [[float(i)] for i in range(8)]
@@ -483,12 +582,14 @@ async def test_openai_embedder_async_embed_documents_chunk_failure_raises_withou
     )
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
-    embedder = OpenAIEmbeddings(api_key="my key")
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
 
     with pytest.raises(
         EmbeddingsGenerationError, match="Failed to generate embedding with OpenAI"
     ):
-        await embedder.async_embed_documents(["a", "b", "c"], batch_size=1)
+        await embedder.async_embed_documents(
+            ["a", "b", "c"], batch_size=1, max_documents=3
+        )
 
 
 @pytest.mark.asyncio
