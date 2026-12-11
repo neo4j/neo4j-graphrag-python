@@ -4,7 +4,8 @@
 
 ### Added
 
-- Native async support for `OpenAIEmbeddings` and `AzureOpenAIEmbeddings`: `async_embed_query` now uses the `AsyncOpenAI`/`AsyncAzureOpenAI` SDK clients instead of wrapping the sync call in a thread, and a new opt-in `async_embed_documents(texts, batch_size=...)` API embeds many texts in requests that can run concurrently, bounded by an optional `max_concurrency` constructor argument. The async client is created lazily on first async use and released with `aclose()`; the sync API is unchanged.
+- Native async support for `OpenAIEmbeddings` and `AzureOpenAIEmbeddings`: `async_embed_query` now uses the `AsyncOpenAI`/`AsyncAzureOpenAI` SDK clients instead of wrapping the sync call in a thread, and a new opt-in `async_embed_documents(texts, *, max_documents, batch_size=...)` API embeds many texts in requests that can run concurrently, bounded by the constructor's `max_concurrency`. `max_documents` explicitly bounds the batch of the call: `ValueError` is raised when `len(texts)` exceeds it or when it is not positive. The async client is created lazily on first async use and released with `aclose()`; the sync API and the unbounded single-text async behavior (with `max_concurrency=None`) are unchanged.
+- New ordered chunk-streaming API `async_embed_document_chunks(texts, *, batch_size=...)`: an async iterator yielding `(start_index, vectors)` per chunk in input order, served by a fixed-size worker pool of at most `max_concurrency` workers (never one task per chunk). Batching and streaming require `max_concurrency` to be set on the embedder and raise `ValueError` before the async client is created otherwise.
 
 ### Changed
 
