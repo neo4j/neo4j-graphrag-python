@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from neo4j_graphrag.embeddings.base import Embedder
 from neo4j_graphrag.exceptions import EmbeddingsGenerationError
-from neo4j_graphrag.llm.utils import split_http_client_kwargs
+from neo4j_graphrag.utils.http_client import split_http_client_kwargs
 from neo4j_graphrag.utils.rate_limit import (
     RateLimitHandler,
     async_rate_limit_handler,

@@ -966,7 +966,7 @@ async def test_openai_llm_close_raises_in_async_context(mock_import: Mock) -> No
 def test_openai_llm_with_httpx_client(mock_import: Mock) -> None:
     """Test that httpx.Client is forwarded only to the sync OpenAI client without warning."""
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     http_client = httpx.Client()
     with warnings.catch_warnings(record=True) as caught:
@@ -1013,7 +1013,7 @@ def test_openai_llm_no_base_url_not_passed_to_clients(mock_import: Mock) -> None
 def test_openai_llm_with_httpx_async_client(mock_import: Mock) -> None:
     """Test that httpx.AsyncClient is forwarded only to the async OpenAI client without warning."""
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     async_http_client = httpx.AsyncClient()
     with warnings.catch_warnings(record=True) as caught:
@@ -1054,7 +1054,7 @@ def test_openai_llm_with_invalid_http_client_warns(mock_import: Mock) -> None:
 def test_azure_openai_llm_with_httpx_client(mock_import: Mock) -> None:
     """Test that httpx.Client is forwarded only to the sync AzureOpenAI client without warning."""
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     http_client = httpx.Client()
     with warnings.catch_warnings(record=True) as caught:
@@ -1078,7 +1078,7 @@ def test_azure_openai_llm_with_httpx_client(mock_import: Mock) -> None:
 def test_azure_openai_llm_with_httpx_async_client(mock_import: Mock) -> None:
     """Test that httpx.AsyncClient is forwarded only to the async AzureOpenAI client without warning."""
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     async_http_client = httpx.AsyncClient()
     with warnings.catch_warnings(record=True) as caught:
@@ -1106,7 +1106,7 @@ def test_openai_llm_with_default_aiohttp_client(mock_import: Mock) -> None:
     already handles it without any special-casing.
     """
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     class _FakeAioHttpClient(httpx.AsyncClient):
         """Minimal stand-in for openai.DefaultAioHttpClient."""
