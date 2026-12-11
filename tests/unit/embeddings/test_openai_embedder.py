@@ -223,7 +223,7 @@ async def test_openai_embedder_async_embed_query_uses_native_async_client(
     mock_import: Mock,
     embedder_cls: type,
     async_client_name: str,
-    client_kwargs: dict,
+    client_kwargs: dict[str, Any],
 ) -> None:
     mock_openai = get_mock_openai()
     mock_import.return_value = mock_openai
@@ -252,7 +252,7 @@ async def test_openai_embedder_async_rate_limit_error_eventual_success(
     mock_import: Mock,
     embedder_cls: type,
     async_client_name: str,
-    client_kwargs: dict,
+    client_kwargs: dict[str, Any],
 ) -> None:
     mock_openai = get_mock_openai()
     mock_import.side_effect = create_selective_import_mock(mock_openai)
@@ -282,7 +282,7 @@ async def test_openai_embedder_async_non_retryable_error_wraps_in_embeddings_gen
     mock_import: Mock,
     embedder_cls: type,
     async_client_name: str,
-    client_kwargs: dict,
+    client_kwargs: dict[str, Any],
 ) -> None:
     mock_openai = get_mock_openai()
     mock_import.return_value = mock_openai
