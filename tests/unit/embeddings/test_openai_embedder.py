@@ -12,8 +12,12 @@
 #  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
-from unittest.mock import MagicMock, Mock, patch
+import asyncio
+import builtins
+from typing import Any, Callable
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import httpx
 import openai
 import pytest
 from tenacity import RetryError
@@ -22,6 +26,22 @@ from neo4j_graphrag.embeddings.openai import (
     OpenAIEmbeddings,
 )
 from neo4j_graphrag.exceptions import EmbeddingsGenerationError
+
+# Save the original __import__ before any patches are applied
+_original_import = builtins.__import__
+
+
+def create_selective_import_mock(mock_openai: MagicMock) -> Callable[..., Any]:
+    """Create a mock that only intercepts 'openai' imports, letting others pass
+    through (tenacity and httpx lazily import modules at call time, and mocking
+    those breaks them)."""
+
+    def selective_import(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "openai":
+            return mock_openai
+        return _original_import(name, *args, **kwargs)
+
+    return selective_import
 
 
 def get_mock_openai() -> MagicMock:
@@ -168,3 +188,366 @@ def test_openai_embedding_model_name_is_string(mock_import: Mock) -> None:
     embedder = OpenAIEmbeddings(api_key="my key")
     assert isinstance(embedder.embedding_model_name, str)
     assert embedder.embedding_model_name == "text-embedding-ada-002"
+
+
+OPENAI_EMBEDDER_PARAMS = [
+    pytest.param(OpenAIEmbeddings, "AsyncOpenAI", {"api_key": "my key"}, id="openai"),
+    pytest.param(
+        AzureOpenAIEmbeddings,
+        "AsyncAzureOpenAI",
+        {
+            "azure_endpoint": "https://test.openai.azure.com/",
+            "api_key": "my key",
+            "api_version": "2023-05-15",
+        },
+        id="azure",
+    ),
+]
+
+
+def mock_async_create(
+    mock_openai: MagicMock, async_client_name: str, return_value: Any
+) -> AsyncMock:
+    create = AsyncMock(return_value=return_value)
+    getattr(mock_openai, async_client_name).return_value.embeddings.create = create
+    return create
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("embedder_cls", "async_client_name", "client_kwargs"),
+    OPENAI_EMBEDDER_PARAMS,
+)
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_query_uses_native_async_client(
+    mock_import: Mock,
+    embedder_cls: type,
+    async_client_name: str,
+    client_kwargs: dict,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    create = mock_async_create(
+        mock_openai,
+        async_client_name,
+        MagicMock(data=[MagicMock(embedding=[1.0, 2.0])]),
+    )
+
+    embedder = embedder_cls(**client_kwargs)
+    res = await embedder.async_embed_query("my text")
+
+    assert isinstance(res, list)
+    assert res == [1.0, 2.0]
+    getattr(mock_openai, async_client_name).assert_called_once_with(**client_kwargs)
+    create.assert_awaited_once_with(input="my text", model="text-embedding-ada-002")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("embedder_cls", "async_client_name", "client_kwargs"),
+    OPENAI_EMBEDDER_PARAMS,
+)
+@patch("builtins.__import__")
+async def test_openai_embedder_async_rate_limit_error_eventual_success(
+    mock_import: Mock,
+    embedder_cls: type,
+    async_client_name: str,
+    client_kwargs: dict,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
+    create = AsyncMock(
+        side_effect=[
+            Exception("Error code: 429 - Too many requests"),
+            Exception("Error code: 429 - Too many requests"),
+            MagicMock(data=[MagicMock(embedding=[1.0, 2.0])]),
+        ]
+    )
+    getattr(mock_openai, async_client_name).return_value.embeddings.create = create
+
+    embedder = embedder_cls(**client_kwargs)
+    result = await embedder.async_embed_query("my text")
+
+    assert result == [1.0, 2.0]
+    assert create.await_count == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("embedder_cls", "async_client_name", "client_kwargs"),
+    OPENAI_EMBEDDER_PARAMS,
+)
+@patch("builtins.__import__")
+async def test_openai_embedder_async_non_retryable_error_wraps_in_embeddings_generation_error(
+    mock_import: Mock,
+    embedder_cls: type,
+    async_client_name: str,
+    client_kwargs: dict,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    create = AsyncMock(side_effect=Exception("API Error"))
+    getattr(mock_openai, async_client_name).return_value.embeddings.create = create
+
+    embedder = embedder_cls(**client_kwargs)
+
+    with pytest.raises(
+        EmbeddingsGenerationError, match="Failed to generate embedding with OpenAI"
+    ):
+        await embedder.async_embed_query("my text")
+
+    # Non-rate-limit errors fail immediately without retries
+    assert create.await_count == 1
+
+
+@patch("builtins.__import__")
+def test_openai_embedder_max_concurrency_defaults_to_none(mock_import: Mock) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+
+    assert embedder.max_concurrency is None
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_max_concurrency_bounds_gathered_queries(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    in_flight = 0
+    peak = 0
+
+    async def fake_create(**kwargs: Any) -> MagicMock:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        return MagicMock(data=[MagicMock(embedding=[1.0, 2.0])])
+
+    create = AsyncMock(side_effect=fake_create)
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    results = await asyncio.gather(
+        *(embedder.async_embed_query(f"text {i}") for i in range(6))
+    )
+
+    assert results == [[1.0, 2.0]] * 6
+    assert create.await_count == 6
+    assert peak <= 2
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_max_concurrency_bounds_batch_chunks(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    in_flight = 0
+    peak = 0
+
+    async def fake_create(input: Any, model: str) -> MagicMock:
+        nonlocal in_flight, peak
+        in_flight += 1
+        peak = max(peak, in_flight)
+        await asyncio.sleep(0.01)
+        in_flight -= 1
+        values = [float(int(text)) for text in input]
+        return MagicMock(
+            data=[MagicMock(embedding=[v], index=j) for j, v in enumerate(values)]
+        )
+
+    create = AsyncMock(side_effect=fake_create)
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    result = await embedder.async_embed_documents(
+        [str(i) for i in range(8)], batch_size=2
+    )
+
+    assert result == [[float(i)] for i in range(8)]
+    assert create.await_count == 4
+    assert peak <= 2
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_documents_empty_list_without_async_client(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+    result = await embedder.async_embed_documents([])
+
+    assert result == []
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_documents_preserves_input_order(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    # Response data arrives out of input order; the index field restores it
+    create = AsyncMock(
+        return_value=MagicMock(
+            data=[
+                MagicMock(embedding=[3.0], index=2),
+                MagicMock(embedding=[1.0], index=0),
+                MagicMock(embedding=[2.0], index=1),
+            ]
+        )
+    )
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+    result = await embedder.async_embed_documents(["a", "b", "c"])
+
+    assert result == [[1.0], [2.0], [3.0]]
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_documents_single_request_by_default(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    texts = ["a", "b", "c"]
+    create = AsyncMock(
+        return_value=MagicMock(
+            data=[MagicMock(embedding=[1.0, 2.0], index=i) for i in range(3)]
+        )
+    )
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+    result = await embedder.async_embed_documents(texts)
+
+    assert result == [[1.0, 2.0]] * 3
+    create.assert_awaited_once_with(input=texts, model="text-embedding-ada-002")
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_documents_batch_size_splits_requests(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    side_effects = []
+    for chunk_start in range(0, 8, 3):
+        chunk = list(range(chunk_start, min(chunk_start + 3, 8)))
+        side_effects.append(
+            MagicMock(
+                data=[
+                    MagicMock(embedding=[float(i)], index=j)
+                    for j, i in enumerate(chunk)
+                ]
+            )
+        )
+    create = AsyncMock(side_effect=side_effects)
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+    result = await embedder.async_embed_documents(
+        [f"text {i}" for i in range(8)], batch_size=3
+    )
+
+    assert result == [[float(i)] for i in range(8)]
+    assert create.await_count == 3
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_documents_chunk_failure_raises_without_partial_result(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    create = AsyncMock(
+        side_effect=[
+            MagicMock(data=[MagicMock(embedding=[1.0], index=0)]),
+            Exception("API Error"),
+            MagicMock(data=[MagicMock(embedding=[3.0], index=0)]),
+        ]
+    )
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+
+    with pytest.raises(
+        EmbeddingsGenerationError, match="Failed to generate embedding with OpenAI"
+    ):
+        await embedder.async_embed_documents(["a", "b", "c"], batch_size=1)
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_sync_use_never_builds_async_client_and_aclose_is_noop(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    mock_openai.OpenAI.return_value.embeddings.create.return_value = MagicMock(
+        data=[MagicMock(embedding=[1.0, 2.0])],
+    )
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+    await embedder.aclose()  # no-op: async client was never created
+    res = embedder.embed_query("my text")
+
+    assert res == [1.0, 2.0]
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_aclose_awaits_async_client_close(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    mock_async_client = mock_openai.AsyncOpenAI.return_value
+    mock_async_client.embeddings.create = AsyncMock(
+        return_value=MagicMock(data=[MagicMock(embedding=[1.0, 2.0])])
+    )
+    mock_async_client.close = AsyncMock()
+
+    embedder = OpenAIEmbeddings(api_key="my key")
+    await embedder.async_embed_query("my text")
+    await embedder.aclose()
+
+    mock_async_client.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_splits_http_client_kwargs(mock_import: Mock) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
+    http_client = httpx.AsyncClient()
+
+    embedder = OpenAIEmbeddings(api_key="my key", http_client=http_client)
+
+    # Sync construction routes the async http_client away from the sync client
+    # and never builds the async SDK client
+    mock_openai.OpenAI.assert_called_once_with(api_key="my key")
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+    create = AsyncMock(return_value=MagicMock(data=[MagicMock(embedding=[1.0, 2.0])]))
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+    await embedder.async_embed_query("my text")
+
+    mock_openai.AsyncOpenAI.assert_called_once_with(
+        api_key="my key", http_client=http_client
+    )
