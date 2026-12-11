@@ -2,6 +2,10 @@
 
 ## Next
 
+### Added
+
+- Native async support for `OpenAIEmbeddings` and `AzureOpenAIEmbeddings`: `async_embed_query` now uses the `AsyncOpenAI`/`AsyncAzureOpenAI` SDK clients instead of wrapping the sync call in a thread, and a new opt-in `async_embed_documents(texts, batch_size=...)` API embeds many texts in requests that can run concurrently, bounded by an optional `max_concurrency` constructor argument. The async client is created lazily on first async use and released with `aclose()`; the sync API is unchanged.
+
 ### Changed
 
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.
