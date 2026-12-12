@@ -394,21 +394,104 @@ async def test_openai_embedder_async_batch_requires_max_concurrency(
     mock_openai.AsyncOpenAI.assert_not_called()
 
 
+@pytest.mark.parametrize("max_concurrency", [0, -1])
+@patch("builtins.__import__")
+def test_openai_embedder_non_positive_max_concurrency_fails_at_construction(
+    mock_import: Mock,
+    max_concurrency: int,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    with pytest.raises(ValueError, match="max_concurrency"):
+        OpenAIEmbeddings(api_key="my key", max_concurrency=max_concurrency)
+
+    mock_openai.OpenAI.assert_not_called()
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
 @pytest.mark.asyncio
 @patch("builtins.__import__")
-async def test_openai_embedder_negative_max_concurrency_fails_without_client(
+async def test_openai_embedder_zero_max_concurrency_cannot_hang(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
     mock_import.return_value = mock_openai
 
-    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=-1)
+    async def run() -> None:
+        embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=0)
+        await embedder.async_embed_query("my text")
 
-    with pytest.raises(ValueError):
-        await embedder._create_embeddings(input="my text")
+    with pytest.raises(ValueError, match="max_concurrency"):
+        await asyncio.wait_for(run(), timeout=1)
+
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_client_failure_leaves_no_partial_state(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    with patch.object(
+        embedder, "_initialize_async_client", side_effect=ValueError("boom")
+    ):
+        with pytest.raises(ValueError, match="boom"):
+            await embedder._create_embeddings(input="my text")
 
     assert embedder._async_client is None
     assert embedder._semaphore is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch_size", [0, -1])
+@patch("builtins.__import__")
+async def test_openai_embedder_non_positive_batch_size_fails_chunks_without_client(
+    mock_import: Mock,
+    batch_size: int,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    create = AsyncMock()
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+
+    with pytest.raises(ValueError, match="batch_size"):
+        async for _ in embedder.async_embed_document_chunks(
+            ["a", "b", "c"], batch_size=batch_size
+        ):
+            pass
+
+    create.assert_not_awaited()
+    mock_openai.AsyncOpenAI.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("batch_size", [0, -1])
+@patch("builtins.__import__")
+async def test_openai_embedder_non_positive_batch_size_fails_documents_without_client(
+    mock_import: Mock,
+    batch_size: int,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    create = AsyncMock()
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+
+    with pytest.raises(ValueError, match="batch_size"):
+        await embedder.async_embed_documents(
+            ["a", "b", "c"], batch_size=batch_size, max_documents=3
+        )
+
+    create.assert_not_awaited()
+    mock_openai.AsyncOpenAI.assert_not_called()
 
 
 @pytest.mark.asyncio
