@@ -226,7 +226,7 @@ async def test_openai_embedder_async_embed_query_uses_native_async_client(
     client_kwargs: dict[str, Any],
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     create = mock_async_create(
         mock_openai,
         async_client_name,
@@ -285,7 +285,7 @@ async def test_openai_embedder_async_non_retryable_error_wraps_in_embeddings_gen
     client_kwargs: dict[str, Any],
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     create = AsyncMock(side_effect=Exception("API Error"))
     getattr(mock_openai, async_client_name).return_value.embeddings.create = create
 
@@ -316,7 +316,7 @@ async def test_openai_embedder_max_concurrency_bounds_gathered_queries(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     in_flight = 0
     peak = 0
 
@@ -347,7 +347,7 @@ async def test_openai_embedder_max_concurrency_bounds_batch_chunks(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     in_flight = 0
     peak = 0
 
@@ -381,7 +381,7 @@ async def test_openai_embedder_async_batch_requires_max_concurrency(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     embedder = OpenAIEmbeddings(api_key="my key")
 
@@ -416,7 +416,7 @@ async def test_openai_embedder_zero_max_concurrency_cannot_hang(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     async def run() -> None:
         embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=0)
@@ -434,7 +434,7 @@ async def test_openai_embedder_async_client_failure_leaves_no_partial_state(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
     with patch.object(
@@ -455,7 +455,7 @@ async def test_openai_embedder_non_positive_batch_size_fails_chunks_without_clie
     batch_size: int,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     create = AsyncMock()
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
@@ -479,7 +479,7 @@ async def test_openai_embedder_non_positive_batch_size_fails_documents_without_c
     batch_size: int,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     create = AsyncMock()
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
@@ -500,7 +500,7 @@ async def test_openai_embedder_async_embed_documents_max_documents_bound(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
 
@@ -518,7 +518,7 @@ async def test_openai_embedder_async_embed_document_chunks_ordered_and_bounded(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     in_flight = 0
     peak = 0
 
@@ -552,7 +552,7 @@ async def test_openai_embedder_async_embed_document_chunks_slow_consumer_backpre
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     started = 0
     consumed = 0
     peak_outstanding = 0
@@ -589,7 +589,7 @@ async def test_openai_embedder_async_embed_document_chunks_failure_cancels_pendi
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     cancelled: list[str] = []
 
     async def fake_create(input: list[str], model: str) -> MagicMock:
@@ -629,7 +629,7 @@ async def test_openai_embedder_async_embed_documents_empty_list_without_async_cl
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
 
     embedder = OpenAIEmbeddings(api_key="my key")
     result = await embedder.async_embed_documents([], max_documents=10)
@@ -644,7 +644,7 @@ async def test_openai_embedder_async_embed_documents_preserves_input_order(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     # Response data arrives out of input order; the index field restores it
     create = AsyncMock(
         return_value=MagicMock(
@@ -669,7 +669,7 @@ async def test_openai_embedder_async_embed_documents_single_request_by_default(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     texts = ["a", "b", "c"]
     create = AsyncMock(
         return_value=MagicMock(
@@ -691,7 +691,7 @@ async def test_openai_embedder_async_embed_documents_batch_size_splits_requests(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     side_effects = []
     for chunk_start in range(0, 8, 3):
         chunk = list(range(chunk_start, min(chunk_start + 3, 8)))
@@ -721,7 +721,7 @@ async def test_openai_embedder_async_embed_documents_chunk_failure_raises_withou
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     create = AsyncMock(
         side_effect=[
             MagicMock(data=[MagicMock(embedding=[1.0], index=0)]),
@@ -747,7 +747,7 @@ async def test_openai_embedder_sync_use_never_builds_async_client_and_aclose_is_
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     mock_openai.OpenAI.return_value.embeddings.create.return_value = MagicMock(
         data=[MagicMock(embedding=[1.0, 2.0])],
     )
@@ -766,7 +766,7 @@ async def test_openai_embedder_aclose_awaits_async_client_close(
     mock_import: Mock,
 ) -> None:
     mock_openai = get_mock_openai()
-    mock_import.return_value = mock_openai
+    mock_import.side_effect = create_selective_import_mock(mock_openai)
     mock_async_client = mock_openai.AsyncOpenAI.return_value
     mock_async_client.embeddings.create = AsyncMock(
         return_value=MagicMock(data=[MagicMock(embedding=[1.0, 2.0])])
