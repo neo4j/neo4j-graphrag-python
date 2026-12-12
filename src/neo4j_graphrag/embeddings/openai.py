@@ -197,8 +197,9 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         """
         Stream embeddings for many texts, yielding ``(start_index, vectors)``
         for each ``batch_size``-sized chunk of the input, in input order, as
-        chunks complete. Requests run in a fixed-size worker pool of at most
-        ``max_concurrency`` workers.
+        chunks complete. At most ``min(max_concurrency, total_chunks)`` chunk
+        requests are in flight at any time: the next chunk starts only when a
+        window slot lands with the consumer.
 
         Batching and streaming require ``max_concurrency`` to be set on the
         embedder, and ``batch_size`` must be positive when provided: a
@@ -221,44 +222,35 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
             return
         step = batch_size if batch_size is not None else len(texts)
         total_chunks = (len(texts) + step - 1) // step
-        indexed_chunks = (
+        chunks = iter(
             (start, texts[start : start + step]) for start in range(0, len(texts), step)
         )
-        queue: asyncio.Queue[tuple[int, list[list[float]]] | Exception] = (
-            asyncio.Queue()
-        )
-
-        async def worker() -> None:
-            while True:
-                try:
-                    start, chunk = next(indexed_chunks)
-                except StopIteration:
-                    return
-                try:
-                    vectors = await self._async_embed_chunk(chunk, **kwargs)
-                except Exception as e:
-                    queue.put_nowait(e)
-                    return
-                queue.put_nowait((start, vectors))
-
-        num_workers = min(self.max_concurrency, total_chunks)
-        workers = [asyncio.create_task(worker()) for _ in range(num_workers)]
-        expected = 0
-        buffered: dict[int, list[list[float]]] = {}
+        window: list[tuple[int, asyncio.Task[list[list[float]]]]] = []
+        for _ in range(min(self.max_concurrency, total_chunks)):
+            start, chunk = next(chunks)
+            window.append(
+                (start, asyncio.create_task(self._async_embed_chunk(chunk, **kwargs)))
+            )
         try:
-            while expected < len(texts):
-                item = await queue.get()
-                if isinstance(item, Exception):
-                    raise item
-                start, vectors = item
-                buffered[start] = vectors
-                while expected in buffered:
-                    yield (expected, buffered.pop(expected))
-                    expected += step
+            while window:
+                start, task = window.pop(0)
+                vectors = await task
+                yield (start, vectors)
+                filled = next(chunks, None)
+                if filled is not None:
+                    next_start, next_chunk = filled
+                    window.append(
+                        (
+                            next_start,
+                            asyncio.create_task(
+                                self._async_embed_chunk(next_chunk, **kwargs)
+                            ),
+                        )
+                    )
         finally:
-            for task in workers:
+            for _, task in window:
                 task.cancel()
-            await asyncio.gather(*workers, return_exceptions=True)
+            await asyncio.gather(*(task for _, task in window), return_exceptions=True)
 
     async def async_embed_documents(
         self,
@@ -281,7 +273,8 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
                 positive.
             batch_size (Optional[int]): Number of texts per request. Defaults to
                 None (a single request for the whole list). Must be positive
-                when provided.
+                when provided; validated by ``async_embed_document_chunks``
+                before the async client is created.
             **kwargs (Any): Additional arguments to pass to the OpenAI embedding generation function.
         """
         if max_documents <= 0:
@@ -290,8 +283,6 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
             raise ValueError(
                 f"len(texts) ({len(texts)}) exceeds max_documents ({max_documents})"
             )
-        if batch_size is not None and batch_size <= 0:
-            raise ValueError(f"batch_size must be positive, got {batch_size}")
         if not texts:
             return []
         embeddings: list[list[float]] = []

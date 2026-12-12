@@ -351,7 +351,7 @@ async def test_openai_embedder_max_concurrency_bounds_batch_chunks(
     in_flight = 0
     peak = 0
 
-    async def fake_create(input: Any, model: str) -> MagicMock:
+    async def fake_create(input: list[str], model: str) -> MagicMock:
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
@@ -522,7 +522,7 @@ async def test_openai_embedder_async_embed_document_chunks_ordered_and_bounded(
     in_flight = 0
     peak = 0
 
-    async def fake_create(input: Any, model: str) -> MagicMock:
+    async def fake_create(input: list[str], model: str) -> MagicMock:
         nonlocal in_flight, peak
         in_flight += 1
         peak = max(peak, in_flight)
@@ -533,28 +533,94 @@ async def test_openai_embedder_async_embed_document_chunks_ordered_and_bounded(
     create = AsyncMock(side_effect=fake_create)
     mock_openai.AsyncOpenAI.return_value.embeddings.create = create
 
-    real_create_task = asyncio.create_task
-    worker_tasks: list[asyncio.Task[None]] = []
-
-    def counting_create_task(coro: Any, **kwargs: Any) -> asyncio.Task[None]:
-        task = real_create_task(coro, **kwargs)
-        worker_tasks.append(task)
-        return task
-
     embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
-    with patch("asyncio.create_task", side_effect=counting_create_task):
-        chunks = [
-            (start, vectors)
-            async for start, vectors in embedder.async_embed_document_chunks(
-                [str(i) for i in range(8)], batch_size=1
-            )
-        ]
+    chunks = [
+        (start, vectors)
+        async for start, vectors in embedder.async_embed_document_chunks(
+            [str(i) for i in range(8)], batch_size=1
+        )
+    ]
 
     assert chunks == [(i, [[float(i)]]) for i in range(8)]
     assert create.await_count == 8
     assert peak <= 2
-    # A fixed worker pool: 2 workers serve the 8 chunk requests
-    assert len(worker_tasks) == 2
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_document_chunks_slow_consumer_backpressure(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    started = 0
+    consumed = 0
+    peak_outstanding = 0
+
+    async def fake_create(input: list[str], model: str) -> MagicMock:
+        nonlocal started, peak_outstanding
+        started += 1
+        # Chunk results that are completed or in flight but not yet consumed
+        peak_outstanding = max(peak_outstanding, started - consumed)
+        await asyncio.sleep(0.01)
+        return MagicMock(data=[MagicMock(embedding=[float(input[0])], index=0)])
+
+    create = AsyncMock(side_effect=fake_create)
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+    results = []
+    async for start, vectors in embedder.async_embed_document_chunks(
+        [str(i) for i in range(8)], batch_size=1
+    ):
+        results.append((start, vectors))
+        consumed += 1
+        # Slow consumer: completion must not outrun consumption
+        await asyncio.sleep(0.05)
+
+    assert results == [(i, [[float(i)]]) for i in range(8)]
+    assert create.await_count == 8
+    assert peak_outstanding <= 2
+
+
+@pytest.mark.asyncio
+@patch("builtins.__import__")
+async def test_openai_embedder_async_embed_document_chunks_failure_cancels_pending_window(
+    mock_import: Mock,
+) -> None:
+    mock_openai = get_mock_openai()
+    mock_import.return_value = mock_openai
+    cancelled: list[str] = []
+
+    async def fake_create(input: list[str], model: str) -> MagicMock:
+        text = input[0]
+        if text == "1":
+            # Fail after a tick so the next window task is already in flight
+            await asyncio.sleep(0.05)
+            raise Exception("API Error")
+        if int(text) >= 2:
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                cancelled.append(text)
+                raise
+        return MagicMock(data=[MagicMock(embedding=[float(text)], index=0)])
+
+    create = AsyncMock(side_effect=fake_create)
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = create
+
+    embedder = OpenAIEmbeddings(api_key="my key", max_concurrency=2)
+
+    with pytest.raises(
+        EmbeddingsGenerationError, match="Failed to generate embedding with OpenAI"
+    ):
+        async for _ in embedder.async_embed_document_chunks(
+            ["0", "1", "2", "3"], batch_size=1
+        ):
+            pass
+
+    # The in-flight window task was cancelled, not left running
+    assert cancelled == ["2"]
 
 
 @pytest.mark.asyncio
