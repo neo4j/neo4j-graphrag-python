@@ -125,6 +125,7 @@ class VectorSearchModel(BaseModel):
     top_k: PositiveInt = 5
     effective_search_ratio: PositiveInt = 1
     filters: Optional[dict[str, Any]] = None
+    score_threshold: Optional[float] = None
 
     @model_validator(mode="before")
     def check_query(cls, values: dict[str, Any]) -> dict[str, Any]:

@@ -454,3 +454,32 @@ class TestBuildHybridSearchClauseQueryLinear:
         assert "db.index.fulltext.queryNodes" in query
         assert "$query_vector" in query
         assert "$query_text" in query
+
+
+def test_vector_search_with_score_threshold() -> None:
+    result, _ = get_search_query(
+        SearchType.VECTOR,
+        retrieval_query="RETURN node.text AS text, score",
+        score_threshold=0.8,
+    )
+    assert (
+        "WITH node, score LIMIT $top_k "
+        "WITH * WHERE score >= $score_threshold "
+        "RETURN node.text AS text, score"
+    ) in result
+
+
+def test_hybrid_search_ignores_score_threshold() -> None:
+    result, _ = get_search_query(SearchType.HYBRID, score_threshold=0.8)
+    assert "$score_threshold" not in result
+
+
+def test_search_clause_vector_query_with_score_threshold() -> None:
+    query, _ = _build_search_clause_vector_query(
+        index_name="idx", node_label="Doc", score_threshold=0.8
+    )
+    assert query.endswith(
+        "ORDER BY score DESC LIMIT $top_k WITH * WHERE score >= $score_threshold"
+    )
+    plain, _ = _build_search_clause_vector_query(index_name="idx", node_label="Doc")
+    assert "$score_threshold" not in plain

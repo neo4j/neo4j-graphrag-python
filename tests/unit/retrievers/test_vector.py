@@ -943,3 +943,64 @@ class TestVectorCypherRetrieverSearchClausePath:
 
         executed_query = driver.execute_query.call_args[0][0]
         assert "node.`my_embedding`" in executed_query
+
+
+@patch("neo4j_graphrag.retrievers.vector.supports_search_clause", return_value=False)
+@patch("neo4j_graphrag.retrievers.VectorRetriever._fetch_index_infos")
+@patch("neo4j_graphrag.retrievers.base.get_version")
+def test_vector_retriever_score_threshold(
+    mock_get_version: MagicMock,
+    _fetch_index_infos: MagicMock,
+    _mock_supports_search: MagicMock,
+    driver: MagicMock,
+) -> None:
+    mock_get_version.return_value = ((5, 23, 0), False, False)
+    retriever = VectorRetriever(driver, "my-index")
+    driver.execute_query.return_value = [[], None, None]
+
+    retriever.search(query_vector=[1.0, 2.0], top_k=5, score_threshold=0.75)
+
+    query, params = driver.execute_query.call_args[0]
+    assert "WITH * WHERE score >= $score_threshold" in query
+    assert params["score_threshold"] == 0.75
+
+
+@patch("neo4j_graphrag.retrievers.vector.supports_search_clause", return_value=True)
+@patch("neo4j_graphrag.retrievers.VectorCypherRetriever._fetch_index_infos")
+@patch("neo4j_graphrag.retrievers.base.get_version")
+def test_vector_cypher_retriever_score_threshold_before_retrieval_query(
+    mock_get_version: MagicMock,
+    _fetch_index_infos: MagicMock,
+    _mock_supports_search: MagicMock,
+    driver: MagicMock,
+) -> None:
+    mock_get_version.return_value = ((2026, 1, 0), False, True)
+    retrieval_query = "MATCH (node)-[:NEXT]->(n) RETURN n.text AS text, score"
+    retriever = VectorCypherRetriever(driver, "my-index", retrieval_query)
+    retriever._node_label = "Document"
+    driver.execute_query.return_value = [[], None, None]
+
+    retriever.search(query_vector=[1.0, 2.0], top_k=5, score_threshold=0.5)
+
+    query, params = driver.execute_query.call_args[0]
+    assert "SEARCH node IN (VECTOR INDEX" in query
+    # threshold must run before the graph expansion in retrieval_query
+    assert query.index("$score_threshold") < query.index(retrieval_query)
+    assert params["score_threshold"] == 0.5
+
+
+@patch("neo4j_graphrag.retrievers.VectorRetriever._fetch_index_infos")
+@patch("neo4j_graphrag.retrievers.base.get_version")
+def test_vector_retriever_no_score_threshold_param_by_default(
+    mock_get_version: MagicMock, _fetch_index_infos: MagicMock, driver: MagicMock
+) -> None:
+    mock_get_version.return_value = ((5, 23, 0), False, False)
+    retriever = VectorRetriever(driver, "my-index")
+    driver.execute_query.return_value = [[], None, None]
+    with patch(
+        "neo4j_graphrag.retrievers.vector.supports_search_clause", return_value=False
+    ):
+        retriever.search(query_vector=[1.0], top_k=5)
+    query, params = driver.execute_query.call_args[0]
+    assert "score_threshold" not in params
+    assert "$score_threshold" not in query
