@@ -182,6 +182,7 @@ def test_simple_kg_pipeline_config_automatic_schema(
     schema = config._get_schema()
     assert isinstance(schema, SchemaFromTextExtractor)
     assert schema._llm == llm
+    assert schema.max_input_chars == 100_000
     assert schema.use_structured_output is False
 
 
@@ -325,17 +326,12 @@ def test_simple_kg_pipeline_config_connections_from_file() -> None:
         assert (actual.start, actual.end) == expected
 
 
-def test_simple_kg_pipeline_config_automatic_schema_uses_splitter_from_file() -> None:
-    config = SimpleKGPipelineConfig(
-        from_file=True,
-        text_splitter=FixedSizeSplitter(chunk_size=25, chunk_overlap=0),
-    )
-    connections = config._get_connections()
-    schema_edges = [
-        c
-        for c in connections
-        if c.end == "schema" and c.input_config.get("text") is not None
-    ]
+@pytest.mark.parametrize("from_file", [True, False])
+def test_simple_kg_pipeline_config_automatic_schema_uses_splitter(
+    from_file: bool,
+) -> None:
+    config = SimpleKGPipelineConfig(from_file=from_file)
+    schema_edges = [c for c in config._get_connections() if c.end == "schema"]
     assert len(schema_edges) == 1
     assert schema_edges[0].start == "splitter"
     assert schema_edges[0].input_config == {"text": "splitter.chunks"}

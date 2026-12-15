@@ -76,6 +76,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_SCHEMA_MAX_INPUT_CHARS = 100_000
+
 # Shared with :class:`ExtractedPropertyType` (schema extraction structured output).
 Neo4jPropertyTypeName: TypeAlias = Literal[
     "BOOLEAN",
@@ -1741,11 +1743,10 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         use_structured_output (bool): Whether to use structured output (LLMInterfaceV2) with
             :class:`~neo4j_graphrag.components.graph_schema_extraction.GraphSchemaExtractionOutput`.
             Only supported for OpenAILLM and VertexAILLM. Defaults to False (uses V1 prompt-based JSON extraction).
-
-        max_input_chars (int): Maximum characters of document text sent to the LLM,
-            including excerpt separators. Defaults to 12000. Longer input is sampled
-            at evenly spaced positions including its beginning and end. This is a
-            character budget, not a token limit, and excludes instructions/examples.
+        max_input_chars (Optional[int]): Limit the document text sent to the LLM
+            to 100,000 characters by default, including excerpt separators.
+            Longer input is sampled at evenly spaced positions. Set to None
+            to use the full input. Instructions and examples are excluded.
 
     Example with V1 (default, prompt-based JSON):
 
@@ -1777,7 +1778,7 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         prompt_template: Optional[PromptTemplate] = None,
         llm_params: Optional[Dict[str, Any]] = None,
         use_structured_output: bool = False,
-        max_input_chars: int = 12000,
+        max_input_chars: Optional[int] = DEFAULT_SCHEMA_MAX_INPUT_CHARS,
     ) -> None:
         self._llm: LLMInterface = llm
         self._prompt_template: PromptTemplate = (
@@ -1785,7 +1786,7 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         )
         self._llm_params: dict[str, Any] = llm_params or {}
         self.use_structured_output = use_structured_output
-        if max_input_chars < 1:
+        if max_input_chars is not None and max_input_chars < 1:
             raise ValueError("max_input_chars must be positive")
         self.max_input_chars = max_input_chars
 
@@ -2042,16 +2043,22 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         """
         if isinstance(text, list):
             text = "\n\n".join(chunk.text for chunk in text)
-        if len(text) > self.max_input_chars:
+        original_size = len(text)
+        if self.max_input_chars is not None and original_size > self.max_input_chars:
             # Keep evenly spaced excerpts, including both ends, in a single LLM call.
             # The budget includes separators, but excludes prompt instructions/examples.
             count = min(3, (self.max_input_chars + 2) // 3)
             size = (self.max_input_chars - 2 * (count - 1)) // count
             excerpts = []
             for i in range(count):
-                start = (len(text) - size) * i // (count - 1) if count > 1 else 0
+                start = (original_size - size) * i // (count - 1) if count > 1 else 0
                 excerpts.append(text[start : start + size])
             text = "\n\n".join(excerpts)
+            logger.info(
+                "Sampled schema extraction input from %d to %d characters",
+                original_size,
+                len(text),
+            )
         prompt: str = self._prompt_template.format(text=text, examples=examples)
 
         if self.use_structured_output:

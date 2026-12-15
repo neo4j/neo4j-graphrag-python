@@ -1510,7 +1510,10 @@ async def test_schema_from_text_run_uses_all_chunks_within_budget(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("as_chunks", [False, True])
 async def test_schema_from_text_samples_across_document(
-    mock_llm: AsyncMock, valid_schema_json: str, as_chunks: bool
+    mock_llm: AsyncMock,
+    valid_schema_json: str,
+    as_chunks: bool,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     mock_llm.ainvoke.return_value = LLMResponse(content=valid_schema_json)
     extractor = SchemaFromTextExtractor(
@@ -1524,11 +1527,35 @@ async def test_schema_from_text_samples_across_document(
         if as_chunks
         else "".join(sections)
     )
-    await extractor.run(text=text)
+    with caplog.at_level(logging.INFO, logger="neo4j_graphrag.components.schema"):
+        await extractor.run(text=text)
+    original_size = 304 if as_chunks else 300
+    assert f"from {original_size} to 34 characters" in caplog.text
     mock_llm.ainvoke.assert_called_once()
     sampled = mock_llm.ainvoke.call_args[0][0]
     assert len(sampled) <= 34
     assert sampled == "A" * 10 + "\n\n" + "B" * 10 + "\n\n" + "C" * 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("budget", [None, 100_001])
+async def test_schema_from_text_keeps_input_without_sampling(
+    mock_llm: AsyncMock,
+    valid_schema_json: str,
+    budget: int | None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    mock_llm.ainvoke.return_value = LLMResponse(content=valid_schema_json)
+    extractor = SchemaFromTextExtractor(
+        llm=mock_llm,
+        prompt_template=PromptTemplate(template="{text}", expected_inputs=["text"]),
+        max_input_chars=budget,
+    )
+    text = "A" * 100_001
+    with caplog.at_level(logging.INFO, logger="neo4j_graphrag.components.schema"):
+        await extractor.run(text=text)
+    assert mock_llm.ainvoke.call_args[0][0] == text
+    assert "Sampled schema extraction input" not in caplog.text
 
 
 @pytest.mark.asyncio
