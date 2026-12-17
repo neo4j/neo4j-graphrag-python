@@ -77,6 +77,38 @@ for exactly one reason: a custom subclass that constructs its own SDK clients
 should call it too, so it preserves the same routing contract instead of
 reintroducing the type-mismatch bug the helper fixes.
 
+OpenAI-compatible hosts
+-----------------------
+
+Many hosts and self-hosted servers expose an OpenAI-compatible Chat Completions
+API. No subclass is needed to use one: point
+:class:`~neo4j_graphrag.llm.openai_llm.OpenAILLM` at it with ``base_url``.
+
+.. code:: python
+
+    from neo4j_graphrag.llm import OpenAILLM
+
+    llm = OpenAILLM(
+        model_name="<model id from the host's catalog>",
+        api_key="<API key for that host>",
+        base_url="https://my-openai-compatible-host.example.com/v1",
+    )
+    llm.invoke("Who is the mother of Paul Atreides?")
+
+Things to keep in mind:
+
+- ``base_url`` is the API root (typically ending in ``/v1``). Do not include the
+  endpoint path such as ``/chat/completions``: the SDK appends it.
+- ``model_name`` must be an id the host serves. Examples in this documentation
+  that use OpenAI model names (e.g. ``gpt-4o``) need to be replaced.
+- Use ``OpenAILLM``, not :class:`~neo4j_graphrag.llm.openai_llm.AzureOpenAILLM`,
+  which builds an ``AzureOpenAI`` client for Azure deployments.
+- ``OpenAILLM`` only calls Chat Completions. Embeddings are configured
+  separately: keep :class:`~neo4j_graphrag.embeddings.openai.OpenAIEmbeddings`
+  on a host that serves an embedding model.
+- Feature support (structured output, tool calls) depends on the host
+  implementing the corresponding parts of the OpenAI API.
+
 Subclassing example
 -------------------
 
