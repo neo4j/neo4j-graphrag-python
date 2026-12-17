@@ -205,7 +205,9 @@ def _make_tool_response() -> dict[str, Any]:
         "output": {
             "message": {
                 "role": "assistant",
-                "content": [{"toolUse": {"name": "test_tool", "input": {"param1": "x"}}}],
+                "content": [
+                    {"toolUse": {"name": "test_tool", "input": {"param1": "x"}}}
+                ],
             }
         }
     }

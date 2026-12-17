@@ -357,13 +357,16 @@ class VertexAILLM(LLMBase):
         message_history: Optional[Union[List[LLMMessage], MessageHistory]] = None,
         system_instruction: Optional[str] = None,
     ) -> ToolCallResponse:
-        response = self._call_llm(
-            input,
-            message_history=message_history,
-            system_instruction=system_instruction,
-            tools=tools,
-        )
-        return self._parse_tool_response(response)
+        try:
+            response = self._call_llm(
+                input,
+                message_history=message_history,
+                system_instruction=system_instruction,
+                tools=tools,
+            )
+            return self._parse_tool_response(response)
+        except Exception as e:
+            raise LLMGenerationError(f"Error calling VertexAILLM: {e}") from e
 
     @async_rate_limit_handler_decorator
     async def __ainvoke_v1_with_tools(
@@ -373,13 +376,16 @@ class VertexAILLM(LLMBase):
         message_history: Optional[Union[List[LLMMessage], MessageHistory]] = None,
         system_instruction: Optional[str] = None,
     ) -> ToolCallResponse:
-        response = await self._acall_llm(
-            input,
-            message_history=message_history,
-            system_instruction=system_instruction,
-            tools=tools,
-        )
-        return self._parse_tool_response(response)
+        try:
+            response = await self._acall_llm(
+                input,
+                message_history=message_history,
+                system_instruction=system_instruction,
+                tools=tools,
+            )
+            return self._parse_tool_response(response)
+        except Exception as e:
+            raise LLMGenerationError(f"Error calling VertexAILLM: {e}") from e
 
     # subsdiary methods
 

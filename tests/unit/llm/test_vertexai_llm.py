@@ -18,6 +18,7 @@ from typing import List
 
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 import pytest
+from google.api_core.exceptions import InvalidArgument, ResourceExhausted
 from vertexai.generative_models import (
     Content,
     GenerationResponse,
@@ -345,11 +346,11 @@ def _fast_retry_handler() -> RetryRateLimitHandler:
 
 @patch("neo4j_graphrag.llm.vertexai_llm.VertexAILLM._parse_tool_response")
 @patch("neo4j_graphrag.llm.vertexai_llm.VertexAILLM._call_llm")
-def test_vertexai_invoke_with_tools_retries_when_error_is_wrapped(
+def test_vertexai_invoke_with_tools_retries_on_resource_exhausted(
     mock_call_llm: Mock, mock_parse_tool: Mock, test_tool: Tool
 ) -> None:
     mock_call_llm.side_effect = [
-        LLMGenerationError("429 Resource exhausted"),
+        ResourceExhausted("Resource exhausted"),
         MagicMock(),
     ]
     mock_parse_tool.return_value = ToolCallResponse(tool_calls=[])
@@ -364,11 +365,11 @@ def test_vertexai_invoke_with_tools_retries_when_error_is_wrapped(
 @pytest.mark.asyncio
 @patch("neo4j_graphrag.llm.vertexai_llm.VertexAILLM._parse_tool_response")
 @patch("neo4j_graphrag.llm.vertexai_llm.VertexAILLM._acall_llm")
-async def test_vertexai_ainvoke_with_tools_retries_when_error_is_wrapped(
+async def test_vertexai_ainvoke_with_tools_retries_on_resource_exhausted(
     mock_acall_llm: AsyncMock, mock_parse_tool: Mock, test_tool: Tool
 ) -> None:
     mock_acall_llm.side_effect = [
-        LLMGenerationError("429 Resource exhausted"),
+        ResourceExhausted("Resource exhausted"),
         MagicMock(),
     ]
     mock_parse_tool.return_value = ToolCallResponse(tool_calls=[])
@@ -384,7 +385,7 @@ async def test_vertexai_ainvoke_with_tools_retries_when_error_is_wrapped(
 def test_vertexai_invoke_with_tools_does_not_retry_other_errors(
     mock_call_llm: Mock, test_tool: Tool
 ) -> None:
-    mock_call_llm.side_effect = LLMGenerationError("400 Invalid argument")
+    mock_call_llm.side_effect = InvalidArgument("Invalid argument")
 
     llm = VertexAILLM(model_name="gemini", rate_limit_handler=_fast_retry_handler())
     with pytest.raises(LLMGenerationError):
