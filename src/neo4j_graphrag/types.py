@@ -23,6 +23,7 @@ import neo4j
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Field,
     PositiveInt,
     field_validator,
     model_validator,
@@ -125,7 +126,7 @@ class VectorSearchModel(BaseModel):
     top_k: PositiveInt = 5
     effective_search_ratio: PositiveInt = 1
     filters: Optional[dict[str, Any]] = None
-    score_threshold: Optional[float] = None
+    score_threshold: Optional[float] = Field(default=None, allow_inf_nan=False)
 
     @model_validator(mode="before")
     def check_query(cls, values: dict[str, Any]) -> dict[str, Any]:

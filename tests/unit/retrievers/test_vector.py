@@ -14,6 +14,7 @@
 #  limitations under the License.
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import neo4j
@@ -989,18 +990,29 @@ def test_vector_cypher_retriever_score_threshold_before_retrieval_query(
     assert params["score_threshold"] == 0.5
 
 
+@patch("neo4j_graphrag.retrievers.vector.supports_search_clause", return_value=False)
 @patch("neo4j_graphrag.retrievers.VectorRetriever._fetch_index_infos")
 @patch("neo4j_graphrag.retrievers.base.get_version")
 def test_vector_retriever_no_score_threshold_param_by_default(
-    mock_get_version: MagicMock, _fetch_index_infos: MagicMock, driver: MagicMock
+    mock_get_version: MagicMock,
+    _fetch_index_infos: MagicMock,
+    _mock_supports_search: MagicMock,
+    driver: MagicMock,
 ) -> None:
     mock_get_version.return_value = ((5, 23, 0), False, False)
     retriever = VectorRetriever(driver, "my-index")
     driver.execute_query.return_value = [[], None, None]
-    with patch(
-        "neo4j_graphrag.retrievers.vector.supports_search_clause", return_value=False
-    ):
-        retriever.search(query_vector=[1.0], top_k=5)
+    retriever.search(query_vector=[1.0], top_k=5)
     query, params = driver.execute_query.call_args[0]
     assert "score_threshold" not in params
     assert "$score_threshold" not in query
+
+
+@pytest.mark.parametrize("score_threshold", ["high", float("nan"), float("inf")])
+def test_vector_retriever_invalid_score_threshold(
+    vector_retriever: VectorRetriever, score_threshold: Any
+) -> None:
+    with pytest.raises(SearchValidationError):
+        vector_retriever.search(
+            query_vector=[1.0, 2.0], top_k=5, score_threshold=score_threshold
+        )
