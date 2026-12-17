@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- `OllamaLLM.ainvoke` no longer wraps `model_params` in a second `options` key, so `options` (e.g. `temperature`) and other chat arguments (`format`, `keep_alive`) now reach Ollama as in `invoke`.
+- `OllamaLLM.ainvoke` no longer wraps `model_params` in a second `options` key, so `options` (e.g. `temperature`) and other chat arguments (`format`, `keep_alive`) now reach Ollama as in `invoke`. With a list of messages, per-call keyword arguments override the same keys in `model_params` in both `invoke` and `ainvoke`.
 
 ## 1.23.0
 
