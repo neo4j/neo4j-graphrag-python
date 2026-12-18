@@ -22,11 +22,13 @@ from __future__ import annotations
 
 from typing import Any, Generator
 
+from unittest.mock import patch
+
 import pytest
 from neo4j import Driver, GraphDatabase
 
 from neo4j_graphrag.indexes import create_vector_index, drop_index_if_exists
-from neo4j_graphrag.retrievers import VectorRetriever
+from neo4j_graphrag.retrievers import VectorCypherRetriever, VectorRetriever
 from neo4j_graphrag.types import RetrieverResult, RetrieverResultItem
 from neo4j_graphrag.utils.version_utils import clear_version_cache
 
@@ -206,3 +208,74 @@ class TestSearchClauseFilteredVectorSearch:
         )
         assert isinstance(results, RetrieverResult)
         assert len(results.items) == 0
+
+    def test_search_with_score_threshold(self, driver: Driver) -> None:
+        """Cosine scores for query [1,0,0,0,0] are ~1.0, 0.997, 0.985, 0.960, 0.916."""
+        retriever = VectorRetriever(driver, INDEX_NAME)
+        results = retriever.search(
+            query_vector=[1.0, 0.0, 0.0, 0.0, 0.0],
+            top_k=5,
+            score_threshold=0.95,
+        )
+        assert len(results.items) == 4
+        for item in results.items:
+            assert item.metadata is not None
+            assert item.metadata["score"] >= 0.95
+
+    def test_search_with_filter_and_score_threshold(self, driver: Driver) -> None:
+        """science docs are doc1, doc2, doc5; doc5 scores ~0.916 and is dropped."""
+        retriever = VectorRetriever(driver, INDEX_NAME)
+        results = retriever.search(
+            query_vector=[1.0, 0.0, 0.0, 0.0, 0.0],
+            top_k=5,
+            filters={"category": {"$eq": "science"}},
+            score_threshold=0.95,
+        )
+        assert len(results.items) == 2
+
+    def test_vector_cypher_score_threshold_before_retrieval_query(
+        self, driver: Driver
+    ) -> None:
+        """retrieval_query only sees nodes that passed the threshold."""
+        retriever = VectorCypherRetriever(
+            driver, INDEX_NAME, "RETURN node.id AS id, score"
+        )
+        results = retriever.search(
+            query_vector=[1.0, 0.0, 0.0, 0.0, 0.0],
+            top_k=5,
+            score_threshold=0.95,
+        )
+        ids = sorted(item.content for item in results.items)
+        assert len(ids) == 4
+        assert not any("doc5" in i for i in ids)
+
+
+@pytest.mark.usefixtures("setup_search_clause_data")
+@patch("neo4j_graphrag.retrievers.vector.supports_search_clause", return_value=False)
+class TestProcedurePathScoreThreshold:
+    """Same data and scores as above, forced onto the db.index.vector.queryNodes path."""
+
+    def test_vector_retriever_partial_threshold(
+        self, _mock: Any, driver: Driver
+    ) -> None:
+        retriever = VectorRetriever(driver, INDEX_NAME)
+        results = retriever.search(
+            query_vector=[1.0, 0.0, 0.0, 0.0, 0.0], top_k=5, score_threshold=0.95
+        )
+        assert len(results.items) == 4
+        for item in results.items:
+            assert item.metadata is not None
+            assert item.metadata["score"] >= 0.95
+
+    def test_vector_cypher_retriever_partial_threshold(
+        self, _mock: Any, driver: Driver
+    ) -> None:
+        retriever = VectorCypherRetriever(
+            driver, INDEX_NAME, "RETURN node.id AS id, score"
+        )
+        results = retriever.search(
+            query_vector=[1.0, 0.0, 0.0, 0.0, 0.0], top_k=5, score_threshold=0.95
+        )
+        ids = [item.content for item in results.items]
+        assert len(ids) == 4
+        assert not any("doc5" in i for i in ids)

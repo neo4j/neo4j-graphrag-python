@@ -2,6 +2,10 @@
 
 ## Next
 
+### Added
+
+- `VectorRetriever.search()` and `VectorCypherRetriever.search()` accept an optional `score_threshold`. Results scoring below it are dropped right after the index lookup, before `retrieval_query` runs.
+
 ### Changed
 
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.

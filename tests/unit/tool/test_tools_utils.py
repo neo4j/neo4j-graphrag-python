@@ -77,12 +77,13 @@ def test_convert_vector_retriever_to_tool(mock_get_version: MagicMock) -> None:
     # Check that the parameters object has the expected properties
     params = tool.get_parameters()
     assert "properties" in params
-    assert len(params["properties"]) == 5  # VectorRetriever has 5 parameters
+    assert len(params["properties"]) == 6  # VectorRetriever has 6 parameters
     assert "query_text" in params["properties"]
     assert "top_k" in params["properties"]
     assert "query_vector" in params["properties"]
     assert "effective_search_ratio" in params["properties"]
     assert "filters" in params["properties"]
+    assert "score_threshold" in params["properties"]
 
 
 # Test conversion with VectorCypherRetriever
@@ -112,13 +113,14 @@ def test_convert_vector_cypher_retriever_to_tool(mock_get_version: MagicMock) ->
     # Check that the parameters object has the expected properties
     params = tool.get_parameters()
     assert "properties" in params
-    assert len(params["properties"]) == 6  # VectorCypherRetriever has 6 parameters
+    assert len(params["properties"]) == 7  # VectorCypherRetriever has 7 parameters
     assert "query_text" in params["properties"]
     assert "top_k" in params["properties"]
     assert "query_vector" in params["properties"]
     assert "effective_search_ratio" in params["properties"]
     assert "query_params" in params["properties"]
     assert "filters" in params["properties"]
+    assert "score_threshold" in params["properties"]
 
 
 # Test conversion with HybridRetriever
@@ -278,7 +280,7 @@ def test_convert_vector_retriever_to_tool_no_parameters(
     params = tool.get_parameters()
     assert params is not None
     assert "properties" in params
-    assert len(params["properties"]) == 5  # VectorRetriever has 5 parameters
+    assert len(params["properties"]) == 6  # VectorRetriever has 6 parameters
 
 
 # Test tool execution for VectorRetriever
@@ -470,6 +472,7 @@ def test_tool_serialization(mock_get_version: MagicMock) -> None:
         "top_k",
         "effective_search_ratio",
         "filters",
+        "score_threshold",
     }
     actual_properties = set(parameters_dict.get("properties", {}).keys())
     assert expected_properties == actual_properties, (

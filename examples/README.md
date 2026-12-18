@@ -78,6 +78,7 @@ experimental component-graph pipeline used by `SimpleKGPipeline`). See also the
 - [Control result format for VectorRetriever](customize/retrievers/result_formatter_vector_retriever.py)
 - [Control result format for VectorCypherRetriever](customize/retrievers/result_formatter_vector_cypher_retriever.py)
 - [Use pre-filters](customize/retrievers/use_pre_filters.py)
+- [Use a score threshold](customize/retrievers/use_score_threshold.py)
 - [Text2Cypher: use a custom prompt](customize/retrievers/text2cypher_custom_prompt.py)
 
 ### LLMs

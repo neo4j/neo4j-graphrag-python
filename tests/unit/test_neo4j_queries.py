@@ -454,3 +454,60 @@ class TestBuildHybridSearchClauseQueryLinear:
         assert "db.index.fulltext.queryNodes" in query
         assert "$query_vector" in query
         assert "$query_text" in query
+
+
+def test_vector_search_with_score_threshold() -> None:
+    result, _ = get_search_query(
+        SearchType.VECTOR,
+        retrieval_query="RETURN node.text AS text, score",
+        score_threshold=0.8,
+    )
+    assert (
+        "WITH node, score LIMIT $top_k "
+        "WITH * WHERE score >= $score_threshold "
+        "RETURN node.text AS text, score"
+    ) in result
+
+
+def test_hybrid_search_ignores_score_threshold() -> None:
+    result, _ = get_search_query(SearchType.HYBRID, score_threshold=0.8)
+    assert "$score_threshold" not in result
+
+
+def test_search_clause_vector_query_with_score_threshold() -> None:
+    query, _ = _build_search_clause_vector_query(
+        index_name="idx", node_label="Doc", score_threshold=0.8
+    )
+    assert query.endswith(
+        "ORDER BY score DESC LIMIT $top_k WITH * WHERE score >= $score_threshold"
+    )
+    plain, _ = _build_search_clause_vector_query(index_name="idx", node_label="Doc")
+    assert "$score_threshold" not in plain
+
+
+@patch("neo4j_graphrag.neo4j_queries.get_metadata_filter", return_value=["True", {}])
+def test_vector_search_with_filters_and_score_threshold(_mock: Any) -> None:
+    result, _ = get_search_query(
+        SearchType.VECTOR,
+        node_label="Label",
+        embedding_node_property="vector",
+        embedding_dimension=1,
+        filters={"field": "value"},
+        score_threshold=0.8,
+    )
+    assert (
+        "ORDER BY score DESC, elementId(node) LIMIT $top_k "
+        "WITH * WHERE score >= $score_threshold "
+        "RETURN node { .*, `vector`: null } AS node"
+    ) in result
+
+
+def test_rel_vector_search_with_score_threshold() -> None:
+    result, _ = get_search_query(
+        SearchType.VECTOR, EntityType.RELATIONSHIP, score_threshold=0.8
+    )
+    assert (
+        "WITH relationship, score LIMIT $top_k "
+        "WITH * WHERE score >= $score_threshold "
+        "RETURN relationship"
+    ) in result
