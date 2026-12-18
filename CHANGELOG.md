@@ -6,6 +6,10 @@
 
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.
 
+### Fixed
+
+- Metadata filters now reject malformed shapes with a validation error instead of building invalid Cypher or crashing: an empty filter dict, an empty `$and`/`$or` list (which produced an empty query snippet), a non-string field or operator, a non-list `$in`/`$nin` value (a string used to pass element by element and become a string parameter), and a `$between` value that is not a pair of bounds (a two-character string used to become its two characters).
+
 ## 1.24.0
 
 ### Added

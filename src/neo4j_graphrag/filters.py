@@ -94,10 +94,15 @@ class InOperator(Operator):
     CYPHER_OPERATOR = "IN"
 
     def cleaned_value(self, value: list[Union[str, int, float]]) -> Any:
+        # A plain string is iterable, so without this check a value like
+        # "abc" would slip through character by character and end up as a
+        # string parameter for IN, which Cypher rejects at query time.
+        if not isinstance(value, (list, tuple)):
+            raise ValueError(f"Expected a list of values, got {type(value)}: {value}")
         for val in value:
             if not isinstance(val, (str, int, float)):
                 raise ValueError(f"Unsupported type: {type(val)} for value: {val}")
-        return value
+        return list(value)
 
 
 class NinOperator(InOperator):
@@ -269,6 +274,10 @@ def _handle_field_filter(
                 f"keys are: {list(value.keys())[:3]}"
             )
         operator, filter_value = list(value.items())[0]
+        if not isinstance(operator, str):
+            raise FilterValidationError(
+                f"Invalid operator: {operator}. Expected one of {SUPPORTED_OPERATORS}"
+            )
         operator = operator.lower()
         # Verify that that operator is an operator
         if operator not in SUPPORTED_OPERATORS:
@@ -283,7 +292,10 @@ def _handle_field_filter(
     # special case for the BETWEEN operator that requires
     # two tests (lower_bound <= value <= higher_bound)
     if operator == OPERATOR_BETWEEN:
-        if len(filter_value) != 2:
+        # A two-character string has length 2 but is not a pair of bounds,
+        # and a scalar has no length at all; both must fail validation here
+        # rather than build a wrong query or raise a bare TypeError.
+        if not isinstance(filter_value, (list, tuple)) or len(filter_value) != 2:
             raise FilterValidationError(
                 f"Expected lower and upper bounds in a list, got {filter_value}"
             )
@@ -317,6 +329,11 @@ def _construct_metadata_filter(
 
     if not isinstance(filter, dict):
         raise FilterValidationError(f"Filter must be a dictionary, got {type(filter)}")
+    if len(filter) == 0:
+        raise FilterValidationError(
+            "Filter must not be empty. Pass None or omit the filters "
+            "argument for an unfiltered search."
+        )
     # if we have more than one entry, this is an implicit "AND" filter
     if len(filter) > 1:
         return _construct_metadata_filter(
@@ -325,6 +342,10 @@ def _construct_metadata_filter(
     # The only operators allowed at the top level are $AND and $OR
     # First check if an operator or a field
     key, value = list(filter.items())[0]
+    if not isinstance(key, str):
+        raise FilterValidationError(
+            f"Field should be a string but got: {type(key)} with value: {key}"
+        )
     if not key.startswith("$"):
         # it's not an operator, must be a field
         return _handle_field_filter(
@@ -335,6 +356,13 @@ def _construct_metadata_filter(
     if not isinstance(value, list):
         raise FilterValidationError(
             f"Expected a list, but got {type(value)} for value: {value}"
+        )
+    if len(value) == 0:
+        # Joining zero conditions would produce an empty snippet, which
+        # lands in the query as AND () or a bare WHERE and only fails
+        # when Neo4j parses it.
+        raise FilterValidationError(
+            f"Expected a non-empty list of filters for {key}, got an empty list"
         )
     if key.lower() == OPERATOR_AND:
         cypher_operator = " AND "
@@ -426,6 +454,9 @@ def _is_filter_search_compatible(filter_dict: dict[str, Any]) -> bool:
 
     key, value = list(filter_dict.items())[0]
 
+    if not isinstance(key, str):
+        return False
+
     # Logical operator
     if key.startswith(OPERATOR_PREFIX):
         lower_key = key.lower()
@@ -443,8 +474,10 @@ def _is_filter_search_compatible(filter_dict: dict[str, Any]) -> bool:
     if isinstance(value, dict):
         if len(value) != 1:
             return False
-        operator = list(value.keys())[0].lower()
-        return operator in SEARCH_COMPATIBLE_OPERATORS
+        operator = list(value.keys())[0]
+        if not isinstance(operator, str):
+            return False
+        return operator.lower() in SEARCH_COMPATIBLE_OPERATORS
     else:
         # Implicit equality — compatible
         return True
@@ -463,7 +496,7 @@ def extract_filter_field_names(filters: Optional[dict[str, Any]]) -> set[str]:
 
     fields: set[str] = set()
     for key, value in filters.items():
-        if key.startswith(OPERATOR_PREFIX):
+        if isinstance(key, str) and key.startswith(OPERATOR_PREFIX):
             if isinstance(value, list):
                 for item in value:
                     if isinstance(item, dict):
