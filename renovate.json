@@ -79,6 +79,19 @@
         "dependencies",
         "python"
       ]
+    },
+    {
+      "description": "google-cloud-aiplatform 2.x requires google-genai<3.0.0, so allowing a 3.x range makes lock refreshes downgrade aiplatform. Revisit once aiplatform supports google-genai 3.x.",
+      "matchManagers": [
+        "pep621"
+      ],
+      "matchPackageNames": [
+        "google-genai"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ]
 }
