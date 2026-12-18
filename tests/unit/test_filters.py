@@ -642,6 +642,60 @@ def test_get_metadata_filter_unsupported_operator() -> None:
         get_metadata_filter(filters)
 
 
+def test_get_metadata_filter_empty_dict() -> None:
+    with pytest.raises(FilterValidationError):
+        get_metadata_filter({})
+
+
+@pytest.mark.parametrize("operator", ["$and", "$or"])
+def test_get_metadata_filter_empty_logical_operator(operator: str) -> None:
+    # An empty condition list used to produce an empty query snippet,
+    # which landed in the Cypher as AND () or a bare WHERE.
+    with pytest.raises(FilterValidationError):
+        get_metadata_filter({operator: []})
+
+
+def test_get_metadata_filter_nested_empty_dict() -> None:
+    with pytest.raises(FilterValidationError):
+        get_metadata_filter({"$and": [{}]})
+
+
+def test_get_metadata_filter_non_string_field() -> None:
+    filters: dict[Any, Any] = {1: "value"}
+    with pytest.raises(FilterValidationError):
+        get_metadata_filter(filters)
+
+
+def test_get_metadata_filter_non_string_operator() -> None:
+    filters: dict[str, Any] = {"field": {1: "value"}}
+    with pytest.raises(FilterValidationError):
+        get_metadata_filter(filters)
+
+
+@pytest.mark.parametrize("value", ["abc", 5, None])
+def test_get_metadata_filter_in_requires_a_list(value: Any) -> None:
+    # A string is iterable, so "abc" used to pass the element check and
+    # become a string parameter for IN.
+    with pytest.raises(ValueError):
+        get_metadata_filter({"field": {"$in": value}})
+
+
+def test_get_metadata_filter_nin_requires_a_list() -> None:
+    with pytest.raises(ValueError):
+        get_metadata_filter({"field": {"$nin": "abc"}})
+
+
+@pytest.mark.parametrize("value", ["ab", 5, [1], [1, 2, 3], None])
+def test_get_metadata_filter_between_requires_two_bounds(value: Any) -> None:
+    with pytest.raises(FilterValidationError):
+        get_metadata_filter({"field": {"$between": value}})
+
+
+def test_classify_filter_empty_and_raises() -> None:
+    with pytest.raises(FilterValidationError):
+        classify_filter_for_search({"$and": []})
+
+
 # --- classify_filter_for_search tests ---
 
 
