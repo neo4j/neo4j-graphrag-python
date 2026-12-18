@@ -148,7 +148,7 @@ contract with two SDK-specific differences:
     from neo4j_graphrag.llm import GeminiLLM
 
     llm = GeminiLLM(
-        model_name="gemini-2.0-flash",
+        model_name="gemini-3.8-flash",
         base_url="https://my-gemini-endpoint.example.com",
     )
 
