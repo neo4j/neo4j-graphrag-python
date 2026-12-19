@@ -16,14 +16,23 @@
 from __future__ import annotations
 
 import abc
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any, Optional
 
 from neo4j_graphrag.embeddings.base import Embedder
 from neo4j_graphrag.exceptions import EmbeddingsGenerationError
-from neo4j_graphrag.utils.rate_limit import RateLimitHandler, rate_limit_handler
+from neo4j_graphrag.utils.http_client import split_http_client_kwargs
+from neo4j_graphrag.utils.rate_limit import (
+    RateLimitHandler,
+    async_rate_limit_handler,
+    rate_limit_handler,
+)
 
 if TYPE_CHECKING:
     import openai
+    import openai.types
 
 
 class BaseOpenAIEmbeddings(Embedder, abc.ABC):
@@ -37,8 +46,22 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         self,
         model: str = "text-embedding-ada-002",
         rate_limit_handler: Optional[RateLimitHandler] = None,
+        max_concurrency: Optional[int] = None,
         **kwargs: Any,
     ) -> None:
+        """
+        Args:
+            model (str): The name of the OpenAI text embedding model to use.
+            rate_limit_handler (Optional[RateLimitHandler]): Handler for rate limiting.
+                Defaults to retry with exponential backoff.
+            max_concurrency (Optional[int]): Maximum number of in-flight async
+                requests. Defaults to None (unbounded). Must be positive when
+                provided.
+            kwargs (Any): All other parameters will be passed to the SDK client
+                constructors. ``http_client`` is routed to the sync or async client
+                depending on its type, so a single kwargs dict can safely configure
+                both.
+        """
         try:
             import openai
         except ImportError:
@@ -49,7 +72,14 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         super().__init__(rate_limit_handler)
         self.openai = openai
         self.model = model
-        self.client = self._initialize_client(**kwargs)
+        self.max_concurrency = max_concurrency
+        if max_concurrency is not None and max_concurrency <= 0:
+            raise ValueError(f"max_concurrency must be positive, got {max_concurrency}")
+        self._async_client: Optional[openai.AsyncOpenAI] = None
+        self._semaphore: Optional[asyncio.Semaphore] = None
+        sync_kwargs, async_kwargs = split_http_client_kwargs(kwargs)
+        self._async_kwargs = async_kwargs
+        self.client = self._initialize_client(**sync_kwargs)
 
     @abc.abstractmethod
     def _initialize_client(self, **kwargs: Any) -> Any:
@@ -58,6 +88,48 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         Must be implemented by subclasses.
         """
         pass
+
+    def _initialize_async_client(self, **kwargs: Any) -> openai.AsyncOpenAI:
+        """
+        Initialize the async OpenAI client.
+        Optional hook: subclasses supporting native async implement it,
+        sync-only subclasses keep this default.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not support native async embeddings."
+        )
+
+    def _get_async_client(self) -> openai.AsyncOpenAI:
+        """
+        Lazily create the async client (and the concurrency semaphore) on first
+        async use, so sync-only usage never constructs them. The semaphore is
+        built first, then both fields are published together, so a failure (for
+        example in the client constructor) leaves the embedder untouched rather
+        than half initialized.
+        """
+        if self._async_client is None:
+            semaphore = (
+                asyncio.Semaphore(self.max_concurrency)
+                if self.max_concurrency is not None
+                else None
+            )
+            client = self._initialize_async_client(**self._async_kwargs)
+            self._semaphore = semaphore
+            self._async_client = client
+        return self._async_client
+
+    async def _create_embeddings(
+        self, input: str | list[str], **kwargs: Any
+    ) -> openai.types.CreateEmbeddingResponse:
+        """
+        Call the embeddings endpoint, bounded by the concurrency semaphore
+        when ``max_concurrency`` is set.
+        """
+        client = self._get_async_client()
+        async with self._semaphore or contextlib.nullcontext():
+            return await client.embeddings.create(
+                input=input, model=self.model, **kwargs
+            )
 
     @rate_limit_handler
     def embed_query(self, text: str, **kwargs: Any) -> list[float]:
@@ -79,6 +151,156 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
                 f"Failed to generate embedding with OpenAI: {e}"
             ) from e
 
+    @async_rate_limit_handler
+    async def async_embed_query(self, text: str, **kwargs: Any) -> list[float]:
+        """
+        Generate embeddings for a given query using an OpenAI text embedding model,
+        via the native async client.
+
+        Args:
+            text (str): The text to generate an embedding for.
+            **kwargs (Any): Additional arguments to pass to the OpenAI embedding generation function.
+        """
+        try:
+            response = await self._create_embeddings(input=text, **kwargs)
+            embedding: list[float] = response.data[0].embedding
+            return embedding
+        except Exception as e:
+            raise EmbeddingsGenerationError(
+                f"Failed to generate embedding with OpenAI: {e}"
+            ) from e
+
+    @async_rate_limit_handler
+    async def _async_embed_chunk(
+        self, texts: list[str], **kwargs: Any
+    ) -> list[list[float]]:
+        """
+        Embed one chunk of texts in a single request, validating that the
+        response carries exactly one embedding per input, in input order.
+        """
+        try:
+            response = await self._create_embeddings(input=texts, **kwargs)
+        except Exception as e:
+            raise EmbeddingsGenerationError(
+                f"Failed to generate embedding with OpenAI: {e}"
+            ) from e
+        if len(response.data) != len(texts):
+            raise EmbeddingsGenerationError(
+                f"Expected {len(texts)} embeddings, got {len(response.data)}"
+            )
+        data = sorted(response.data, key=lambda item: item.index)
+        return [item.embedding for item in data]
+
+    async def async_embed_document_chunks(
+        self, texts: list[str], *, batch_size: Optional[int] = None, **kwargs: Any
+    ) -> AsyncIterator[tuple[int, list[list[float]]]]:
+        """
+        Stream embeddings for many texts, yielding ``(start_index, vectors)``
+        for each ``batch_size``-sized chunk of the input, in input order, as
+        chunks complete. At most ``min(max_concurrency, total_chunks)`` chunk
+        requests are in flight at any time: the next chunk starts only when a
+        window slot lands with the consumer.
+
+        Batching and streaming require ``max_concurrency`` to be set on the
+        embedder, and ``batch_size`` must be positive when provided: a
+        ``ValueError`` is raised before the async client is created otherwise.
+
+        Args:
+            texts (list[str]): The texts to embed.
+            batch_size (Optional[int]): Number of texts per request. Defaults to
+                None (a single request for the whole list).
+            **kwargs (Any): Additional arguments to pass to the OpenAI embedding generation function.
+        """
+        if self.max_concurrency is None:
+            raise ValueError(
+                "Batching and streaming embeddings require max_concurrency to "
+                "be set on the embedder."
+            )
+        if batch_size is not None and batch_size <= 0:
+            raise ValueError(f"batch_size must be positive, got {batch_size}")
+        if not texts:
+            return
+        step = batch_size if batch_size is not None else len(texts)
+        total_chunks = (len(texts) + step - 1) // step
+        chunks = iter(
+            (start, texts[start : start + step]) for start in range(0, len(texts), step)
+        )
+        window: list[tuple[int, asyncio.Task[list[list[float]]]]] = []
+        for _ in range(min(self.max_concurrency, total_chunks)):
+            start, chunk = next(chunks)
+            window.append(
+                (start, asyncio.create_task(self._async_embed_chunk(chunk, **kwargs)))
+            )
+        try:
+            while window:
+                start, task = window.pop(0)
+                vectors = await task
+                yield (start, vectors)
+                filled = next(chunks, None)
+                if filled is not None:
+                    next_start, next_chunk = filled
+                    window.append(
+                        (
+                            next_start,
+                            asyncio.create_task(
+                                self._async_embed_chunk(next_chunk, **kwargs)
+                            ),
+                        )
+                    )
+        finally:
+            for _, task in window:
+                task.cancel()
+            await asyncio.gather(*(task for _, task in window), return_exceptions=True)
+
+    async def async_embed_documents(
+        self,
+        texts: list[str],
+        *,
+        max_documents: int,
+        batch_size: Optional[int] = None,
+        **kwargs: Any,
+    ) -> list[list[float]]:
+        """
+        Embed many texts, collected in input order from the chunk stream of
+        ``async_embed_document_chunks``. ``max_documents`` bounds the batch
+        size of the call; all embeddings are returned, or the call raises
+        without a partial result.
+
+        Args:
+            texts (list[str]): The texts to embed.
+            max_documents (int): Upper bound on the number of texts; raises
+                ``ValueError`` if ``len(texts)`` exceeds it or if it is not
+                positive.
+            batch_size (Optional[int]): Number of texts per request. Defaults to
+                None (a single request for the whole list). Must be positive
+                when provided; validated by ``async_embed_document_chunks``
+                before the async client is created.
+            **kwargs (Any): Additional arguments to pass to the OpenAI embedding generation function.
+        """
+        if max_documents <= 0:
+            raise ValueError(f"max_documents must be positive, got {max_documents}")
+        if len(texts) > max_documents:
+            raise ValueError(
+                f"len(texts) ({len(texts)}) exceeds max_documents ({max_documents})"
+            )
+        if not texts:
+            return []
+        embeddings: list[list[float]] = []
+        async for _, vectors in self.async_embed_document_chunks(
+            texts, batch_size=batch_size, **kwargs
+        ):
+            embeddings.extend(vectors)
+        return embeddings
+
+    async def aclose(self) -> None:
+        """
+        Close the async client if it was created; no-op otherwise.
+        """
+        if self._async_client is not None:
+            await self._async_client.close()
+            self._async_client = None
+            self._semaphore = None
+
     @property
     def embedding_model_name(self) -> str:
         return self.model
@@ -97,6 +319,10 @@ class OpenAIEmbeddings(BaseOpenAIEmbeddings):
     def _initialize_client(self, **kwargs: Any) -> Any:
         return self.openai.OpenAI(**kwargs)
 
+    def _initialize_async_client(self, **kwargs: Any) -> openai.AsyncOpenAI:
+        client: openai.AsyncOpenAI = self.openai.AsyncOpenAI(**kwargs)
+        return client
+
 
 class AzureOpenAIEmbeddings(BaseOpenAIEmbeddings):
     """
@@ -110,3 +336,7 @@ class AzureOpenAIEmbeddings(BaseOpenAIEmbeddings):
 
     def _initialize_client(self, **kwargs: Any) -> Any:
         return self.openai.AzureOpenAI(**kwargs)
+
+    def _initialize_async_client(self, **kwargs: Any) -> openai.AsyncOpenAI:
+        client: openai.AsyncOpenAI = self.openai.AsyncAzureOpenAI(**kwargs)
+        return client
