@@ -22,6 +22,7 @@
   "vulnerabilityAlerts": {
     "automerge": true,
     "automergeType": "pr",
+    "recreateWhen": "always",
     "labels": [
       "dependencies",
       "security"
