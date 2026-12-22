@@ -19,11 +19,29 @@ import neo4j
 import pytest
 from neo4j_graphrag.embeddings import Embedder
 from neo4j_graphrag.components.data_loader import PdfLoader
+from neo4j_graphrag.components.schema import SchemaFromTextExtractor
 from neo4j_graphrag.components.types import LexicalGraphConfig
 from neo4j_graphrag.experimental.pipeline.exceptions import PipelineDefinitionError
 from neo4j_graphrag.experimental.pipeline.kg_builder import SimpleKGPipeline
 from neo4j_graphrag.experimental.pipeline.pipeline import PipelineResult
 from neo4j_graphrag.llm.base import LLMInterface
+
+
+@mock.patch(
+    "neo4j_graphrag.components.kg_writer.get_version",
+    return_value=((5, 23, 0), False, False),
+)
+@pytest.mark.parametrize("budget", [None, 250_000])
+def test_knowledge_graph_builder_schema_budget(_: Mock, budget: int | None) -> None:
+    builder = SimpleKGPipeline(
+        llm=MagicMock(spec=LLMInterface),
+        driver=MagicMock(spec=neo4j.Driver),
+        embedder=MagicMock(spec=Embedder),
+        schema_max_input_chars=budget,
+    )
+    schema = builder.runner.pipeline.get_node_by_name("schema").component
+    assert isinstance(schema, SchemaFromTextExtractor)
+    assert schema.max_input_chars == budget
 
 
 @mock.patch(

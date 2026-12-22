@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **Breaking (experimental)** Automatic schema extraction now samples inputs longer than 100,000 characters. `SimpleKGPipeline` uses the joined splitter chunks for files and inline text, so the inferred schema may change. Set `schema_max_input_chars=None` on the pipeline or `max_input_chars=None` on `SchemaFromTextExtractor` to disable sampling.
+
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.
 
 ## 1.24.0

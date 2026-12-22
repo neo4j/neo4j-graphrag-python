@@ -55,6 +55,7 @@ from neo4j_graphrag.exceptions import (
     SchemaValidationError,
 )
 from neo4j_graphrag.components.base import Component, DataModel
+from neo4j_graphrag.components.types import TextChunk
 from neo4j_graphrag.experimental.pipeline.types.schema import (
     EntityInputType,
     RelationInputType,
@@ -74,6 +75,8 @@ if TYPE_CHECKING:
     )
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_SCHEMA_MAX_INPUT_CHARS = 100_000
 
 # Shared with :class:`ExtractedPropertyType` (schema extraction structured output).
 Neo4jPropertyTypeName: TypeAlias = Literal[
@@ -1740,6 +1743,10 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         use_structured_output (bool): Whether to use structured output (LLMInterfaceV2) with
             :class:`~neo4j_graphrag.components.graph_schema_extraction.GraphSchemaExtractionOutput`.
             Only supported for OpenAILLM and VertexAILLM. Defaults to False (uses V1 prompt-based JSON extraction).
+        max_input_chars (Optional[int]): Limit the document text sent to the LLM
+            to 100,000 characters by default, including excerpt separators.
+            Longer input is sampled at evenly spaced positions. Set to None
+            to use the full input. Instructions and examples are excluded.
 
     Example with V1 (default, prompt-based JSON):
 
@@ -1771,6 +1778,7 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         prompt_template: Optional[PromptTemplate] = None,
         llm_params: Optional[Dict[str, Any]] = None,
         use_structured_output: bool = False,
+        max_input_chars: Optional[int] = DEFAULT_SCHEMA_MAX_INPUT_CHARS,
     ) -> None:
         self._llm: LLMInterface = llm
         self._prompt_template: PromptTemplate = (
@@ -1778,6 +1786,9 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         )
         self._llm_params: dict[str, Any] = llm_params or {}
         self.use_structured_output = use_structured_output
+        if max_input_chars is not None and max_input_chars < 1:
+            raise ValueError("max_input_chars must be positive")
+        self.max_input_chars = max_input_chars
 
         # Validate that structured output is only used with supported LLMs
         if use_structured_output and not llm.supports_structured_output:
@@ -2017,17 +2028,37 @@ class SchemaFromTextExtractor(BaseSchemaBuilder):
         return validate_extraction_dict_to_graph_schema(extracted_schema)
 
     @validate_call
-    async def run(self, text: str, examples: str = "", **kwargs: Any) -> GraphSchema:
+    async def run(
+        self, text: Union[str, List[TextChunk]], examples: str = "", **kwargs: Any
+    ) -> GraphSchema:
         """
         Asynchronously extracts the schema from text and returns a GraphSchema object.
 
         Args:
-            text (str): the text from which the schema will be inferred.
+            text (str | List[TextChunk]): the text from which the schema will be inferred.
             examples (str): examples to guide schema extraction.
         Returns:
             GraphSchema: A configured schema object, extracted automatically and
             constructed asynchronously.
         """
+        if isinstance(text, list):
+            text = "\n\n".join(chunk.text for chunk in text)
+        original_size = len(text)
+        if self.max_input_chars is not None and original_size > self.max_input_chars:
+            # Keep evenly spaced excerpts, including both ends, in a single LLM call.
+            # The budget includes separators, but excludes prompt instructions/examples.
+            count = min(3, (self.max_input_chars + 2) // 3)
+            size = (self.max_input_chars - 2 * (count - 1)) // count
+            excerpts = []
+            for i in range(count):
+                start = (original_size - size) * i // (count - 1) if count > 1 else 0
+                excerpts.append(text[start : start + size])
+            text = "\n\n".join(excerpts)
+            logger.info(
+                "Sampled schema extraction input from %d to %d characters",
+                original_size,
+                len(text),
+            )
         prompt: str = self._prompt_template.format(text=text, examples=examples)
 
         if self.use_structured_output:

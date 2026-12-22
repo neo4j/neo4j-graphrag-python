@@ -139,7 +139,10 @@ The `schema` parameter controls how entity and relation extraction is performed:
 
 * **EXTRACTED**: ``schema="EXTRACTED"`` or (``schema=None``, default value)
   The schema is automatically extracted from the input text once using LLM. This guiding schema is then used to structure entity and relation extraction for all chunks. This guarantees all chunks have the same guiding schema.
-  (See :ref:`Automatic Schema Extraction`)
+  The pipeline joins the splitter chunks and samples the beginning, middle and end
+  if the result exceeds 100,000 characters. Set ``schema_max_input_chars`` to a positive
+  character limit or ``None`` to use all chunks in full. This setting affects only
+  :ref:`Automatic Schema Extraction`. Entity and relation extraction still processes every chunk.
 
 * **FREE**: ``schema="FREE"`` or empty schema (``{"node_types": ()}``)
   No schema extraction is performed. Entity and relation extraction proceed without a predefined or derived schema, resulting in unguided entity and relation extraction. Use this to bypass automatic schema extraction.
@@ -874,6 +877,11 @@ Instead of manually defining the schema, you can use the `SchemaFromTextExtracto
     extracted_schema = await schema_extractor.run(text="Some text")
 
 The `SchemaFromTextExtractor` component analyzes the text and identifies node types, relationship types, their property types, and the patterns connecting them. It creates a complete `GraphSchema` object that can be used in the same way as a manually defined schema.
+
+When using the component directly, set ``max_input_chars`` to change the 100,000-character
+limit or use ``None`` to disable sampling. The limit includes excerpt separators and
+excludes prompt instructions and examples. Allow room for these and the response
+when choosing a limit for your model's token window.
 
 You can also save and reload the extracted schema:
 
