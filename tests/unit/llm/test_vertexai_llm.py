@@ -388,7 +388,7 @@ def test_vertexai_invoke_with_tools_does_not_retry_other_errors(
     mock_call_llm.side_effect = InvalidArgument("Invalid argument")
 
     llm = VertexAILLM(model_name="gemini", rate_limit_handler=_fast_retry_handler())
-    with pytest.raises(LLMGenerationError):
+    with pytest.raises(LLMGenerationError, match="VertexAILLM with tools"):
         llm.invoke_with_tools("my text", [test_tool])
 
     assert mock_call_llm.call_count == 1

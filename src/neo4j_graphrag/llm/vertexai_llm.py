@@ -366,7 +366,9 @@ class VertexAILLM(LLMBase):
             )
             return self._parse_tool_response(response)
         except Exception as e:
-            raise LLMGenerationError(f"Error calling VertexAILLM: {e}") from e
+            raise LLMGenerationError(
+                f"Error calling VertexAILLM with tools: {e}"
+            ) from e
 
     @async_rate_limit_handler_decorator
     async def __ainvoke_v1_with_tools(
@@ -385,7 +387,9 @@ class VertexAILLM(LLMBase):
             )
             return self._parse_tool_response(response)
         except Exception as e:
-            raise LLMGenerationError(f"Error calling VertexAILLM: {e}") from e
+            raise LLMGenerationError(
+                f"Error calling VertexAILLM with tools: {e}"
+            ) from e
 
     # subsdiary methods
 
