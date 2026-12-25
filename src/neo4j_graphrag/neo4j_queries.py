@@ -61,6 +61,9 @@ BASE_VECTOR_EXACT_QUERY = (
     "AND size(node.`{embedding_node_property}`) = toInteger($embedding_dimension)"
 )
 
+# Applied after the index lookup and before the RETURN / retrieval_query.
+SCORE_THRESHOLD_CLAUSE = "WITH * WHERE score >= $score_threshold"
+
 FULL_TEXT_SEARCH_QUERY = (
     "CALL db.index.fulltext.queryNodes($fulltext_index_name, $query_text, {limit: $top_k}) "
     "YIELD node, score"
@@ -307,6 +310,7 @@ def _build_search_clause_vector_query(
     index_name: str,
     node_label: str,
     filter_classification: Optional[FilterClassification] = None,
+    score_threshold: Optional[float] = None,
 ) -> tuple[str, dict[str, Any]]:
     """Build a SEARCH clause Cypher query for vector search.
 
@@ -323,6 +327,8 @@ def _build_search_clause_vector_query(
         filter_classification: Optional classification result from
             classify_filter_for_search. If provided and has a WHERE clause,
             it will be embedded inside the SEARCH clause for in-index filtering.
+        score_threshold: Optional minimum similarity score. If provided, results
+            scoring below it are dropped right after the index lookup.
 
     Returns:
         tuple[str, dict[str, Any]]: query string and parameters dict.
@@ -347,6 +353,8 @@ def _build_search_clause_vector_query(
         f"SCORE AS score "
         "WITH node, score ORDER BY score DESC LIMIT $top_k"
     )
+    if score_threshold is not None:
+        query = f"{query} {SCORE_THRESHOLD_CLAUSE}"
     return prefix_cypher_25(query), params
 
 
@@ -451,6 +459,7 @@ def get_search_query(
     use_parallel_runtime: bool = False,
     ranker: Union[str, HybridSearchRanker] = HybridSearchRanker.NAIVE,
     alpha: Optional[float] = None,
+    score_threshold: Optional[float] = None,
 ) -> tuple[str, dict[str, Any]]:
     """
     Constructs a search query for vector or hybrid search, including optional pre-filtering
@@ -473,6 +482,8 @@ def get_search_query(
             Defaults to False.
         ranker (HybridSearchRanker): Type of ranker to order the results from retrieval.
         alpha (Optional[float]): Weight for the vector score when using the linear ranker. Only used when ranker is 'linear'. Defaults to 0.5 if not provided.
+        score_threshold (Optional[float]): Minimum similarity score for vector search.
+            Results below it are dropped before the return clause. Ignored for hybrid search.
 
     Returns:
         tuple[str, dict[str, Any]]: A tuple containing the constructed query string and
@@ -554,6 +565,8 @@ def get_search_query(
         fallback_return=fallback_return,
         entity_type=entity_type,
     )
+    if score_threshold is not None and search_type == SearchType.VECTOR:
+        query = f"{query} {SCORE_THRESHOLD_CLAUSE}"
     return f"{query} {query_tail}", params
 
 
