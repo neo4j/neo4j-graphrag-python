@@ -12,8 +12,11 @@
 #  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
-from unittest.mock import MagicMock, Mock, patch
+import asyncio
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
+import httpx
 import openai
 import pytest
 from tenacity import RetryError
@@ -22,6 +25,7 @@ from neo4j_graphrag.embeddings.openai import (
     OpenAIEmbeddings,
 )
 from neo4j_graphrag.exceptions import EmbeddingsGenerationError
+from neo4j_graphrag.utils.rate_limit import RetryRateLimitHandler
 
 
 def get_mock_openai() -> MagicMock:
@@ -89,7 +93,13 @@ def test_azure_openai_embedder_does_not_call_openai_client() -> None:
         )
 
         mock_openai.OpenAI.assert_not_called()
+        mock_openai.AsyncOpenAI.assert_not_called()
         mock_openai.AzureOpenAI.assert_called_once_with(
+            azure_endpoint="https://test.openai.azure.com/",
+            api_key="my_key",
+            api_version="2023-05-15",
+        )
+        mock_openai.AsyncAzureOpenAI.assert_called_once_with(
             azure_endpoint="https://test.openai.azure.com/",
             api_key="my_key",
             api_version="2023-05-15",
@@ -168,3 +178,185 @@ def test_openai_embedding_model_name_is_string(mock_import: Mock) -> None:
     embedder = OpenAIEmbeddings(api_key="my key")
     assert isinstance(embedder.embedding_model_name, str)
     assert embedder.embedding_model_name == "text-embedding-ada-002"
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_async_happy_path() -> None:
+    mock_openai = get_mock_openai()
+    mock_async_create = AsyncMock(
+        return_value=MagicMock(data=[MagicMock(embedding=[1.0, 2.0])])
+    )
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = mock_async_create
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key", model="text-embedding-3-small")
+        res = await embedder.async_embed_query("my text", dimensions=2)
+
+    assert res == [1.0, 2.0]
+    mock_async_create.assert_awaited_once_with(
+        input="my text",
+        model="text-embedding-3-small",
+        dimensions=2,
+    )
+    mock_openai.OpenAI.return_value.embeddings.create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_azure_openai_embedder_async_happy_path() -> None:
+    mock_openai = get_mock_openai()
+    mock_async_create = AsyncMock(
+        return_value=MagicMock(data=[MagicMock(embedding=[3.0, 4.0])])
+    )
+    mock_openai.AsyncAzureOpenAI.return_value.embeddings.create = mock_async_create
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = AzureOpenAIEmbeddings(
+            model="my-deployment",
+            azure_endpoint="https://test.openai.azure.com/",
+            api_key="my key",
+            api_version="2023-05-15",
+        )
+        res = await embedder.async_embed_query("my text")
+
+    assert res == [3.0, 4.0]
+    mock_async_create.assert_awaited_once_with(
+        input="my text",
+        model="my-deployment",
+    )
+    mock_openai.AzureOpenAI.return_value.embeddings.create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_async_non_retryable_error_handling() -> None:
+    """Test that non-retryable errors fail immediately without retries in async mode."""
+    mock_openai = get_mock_openai()
+    mock_async_create = AsyncMock(side_effect=Exception("API Error"))
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = mock_async_create
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key")
+        with pytest.raises(
+            EmbeddingsGenerationError, match="Failed to generate embedding with OpenAI"
+        ):
+            await embedder.async_embed_query("my text")
+
+    assert mock_async_create.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_async_rate_limit_error_retries() -> None:
+    """Test that rate limit errors are retried asynchronously."""
+    mock_openai = get_mock_openai()
+    mock_async_create = AsyncMock(
+        side_effect=[
+            Exception("Error code: 429 - Too many requests"),
+            Exception("Error code: 429 - Too many requests"),
+            Exception("Error code: 429 - Too many requests"),
+        ]
+    )
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = mock_async_create
+    handler = RetryRateLimitHandler(
+        max_attempts=3, min_wait=0.0, max_wait=0.0, jitter=False
+    )
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key", rate_limit_handler=handler)
+        with pytest.raises(RetryError):
+            await embedder.async_embed_query("my text")
+
+    assert mock_async_create.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_async_rate_limit_error_eventual_success() -> None:
+    """Test that async rate limit errors succeed once a retry returns."""
+    mock_openai = get_mock_openai()
+    mock_async_create = AsyncMock(
+        side_effect=[
+            Exception("Error code: 429 - Too many requests"),
+            Exception("Error code: 429 - Too many requests"),
+            MagicMock(data=[MagicMock(embedding=[5.0, 6.0])]),
+        ]
+    )
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = mock_async_create
+    handler = RetryRateLimitHandler(
+        max_attempts=3, min_wait=0.0, max_wait=0.0, jitter=False
+    )
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key", rate_limit_handler=handler)
+        result = await embedder.async_embed_query("my text")
+
+    assert result == [5.0, 6.0]
+    assert mock_async_create.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_async_concurrent_execution() -> None:
+    """Verify concurrent async_embed_query calls overlap without blocking."""
+    mock_openai = get_mock_openai()
+    first_entered = asyncio.Event()
+    second_entered = asyncio.Event()
+
+    async def fake_create(input: str, model: str, **kwargs: Any) -> MagicMock:
+        if input == "first":
+            first_entered.set()
+            await asyncio.wait_for(second_entered.wait(), timeout=2.0)
+            return MagicMock(data=[MagicMock(embedding=[1.0])])
+        second_entered.set()
+        await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+        return MagicMock(data=[MagicMock(embedding=[2.0])])
+
+    mock_openai.AsyncOpenAI.return_value.embeddings.create = AsyncMock(
+        side_effect=fake_create
+    )
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key")
+        res1, res2 = await asyncio.gather(
+            embedder.async_embed_query("first"),
+            embedder.async_embed_query("second"),
+        )
+
+    assert res1 == [1.0]
+    assert res2 == [2.0]
+
+
+def test_openai_embedder_routes_sync_http_client() -> None:
+    """Sync httpx.Client must only be passed to the sync OpenAI client."""
+    mock_openai = get_mock_openai()
+    with httpx.Client() as http_client:
+        with patch.dict("sys.modules", {"openai": mock_openai}):
+            OpenAIEmbeddings(api_key="my key", http_client=http_client)
+
+    assert mock_openai.OpenAI.call_args.kwargs.get("http_client") is http_client
+    assert "http_client" not in mock_openai.AsyncOpenAI.call_args.kwargs
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_routes_async_http_client() -> None:
+    """Async httpx.AsyncClient must only be passed to the async OpenAI client."""
+    mock_openai = get_mock_openai()
+    async with httpx.AsyncClient() as async_http_client:
+        with patch.dict("sys.modules", {"openai": mock_openai}):
+            OpenAIEmbeddings(api_key="my key", http_client=async_http_client)
+
+    assert "http_client" not in mock_openai.OpenAI.call_args.kwargs
+    assert (
+        mock_openai.AsyncOpenAI.call_args.kwargs.get("http_client") is async_http_client
+    )
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_aclose() -> None:
+    """aclose() must close both sync and async clients."""
+    mock_openai = get_mock_openai()
+    mock_async_close = AsyncMock()
+    mock_openai.AsyncOpenAI.return_value.close = mock_async_close
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key")
+        await embedder.aclose()
+
+    mock_openai.OpenAI.return_value.close.assert_called_once()
+    mock_async_close.assert_awaited_once()

@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from neo4j_graphrag.embeddings.base import Embedder
 from neo4j_graphrag.exceptions import EmbeddingsGenerationError
-from neo4j_graphrag.utils.rate_limit import RateLimitHandler, rate_limit_handler
+from neo4j_graphrag.llm.utils import split_http_client_kwargs
+from neo4j_graphrag.utils.rate_limit import (
+    RateLimitHandler,
+    async_rate_limit_handler,
+    rate_limit_handler,
+)
 
 if TYPE_CHECKING:
     import openai
@@ -32,6 +37,7 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
     """
 
     client: openai.OpenAI
+    async_client: openai.AsyncOpenAI
 
     def __init__(
         self,
@@ -49,12 +55,22 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         super().__init__(rate_limit_handler)
         self.openai = openai
         self.model = model
-        self.client = self._initialize_client(**kwargs)
+        sync_params, async_params = split_http_client_kwargs(kwargs)
+        self.client = self._initialize_client(**sync_params)
+        self.async_client = self._initialize_async_client(**async_params)
 
     @abc.abstractmethod
     def _initialize_client(self, **kwargs: Any) -> Any:
         """
         Initialize the OpenAI client.
+        Must be implemented by subclasses.
+        """
+        pass
+
+    @abc.abstractmethod
+    def _initialize_async_client(self, **kwargs: Any) -> Any:
+        """
+        Initialize the async OpenAI client.
         Must be implemented by subclasses.
         """
         pass
@@ -79,6 +95,31 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
                 f"Failed to generate embedding with OpenAI: {e}"
             ) from e
 
+    @async_rate_limit_handler
+    async def async_embed_query(self, text: str, **kwargs: Any) -> list[float]:
+        """
+        Asynchronously generate embeddings for a given query using an OpenAI text embedding model.
+
+        Args:
+            text (str): The text to generate an embedding for.
+            **kwargs (Any): Additional arguments to pass to the OpenAI embedding generation function.
+        """
+        try:
+            response = await self.async_client.embeddings.create(
+                input=text, model=self.model, **kwargs
+            )
+            embedding: list[float] = response.data[0].embedding
+            return embedding
+        except Exception as e:
+            raise EmbeddingsGenerationError(
+                f"Failed to generate embedding with OpenAI: {e}"
+            ) from e
+
+    async def aclose(self) -> None:
+        """Close both the sync and async OpenAI clients."""
+        self.client.close()
+        await self.async_client.close()
+
     @property
     def embedding_model_name(self) -> str:
         return self.model
@@ -91,11 +132,14 @@ class OpenAIEmbeddings(BaseOpenAIEmbeddings):
 
     Args:
         model (str): The name of the OpenAI embedding model to use. Defaults to "text-embedding-ada-002".
-        kwargs: All other parameters will be passed to the openai.OpenAI init.
+        kwargs: All other parameters will be passed to the openai.OpenAI and openai.AsyncOpenAI init.
     """
 
     def _initialize_client(self, **kwargs: Any) -> Any:
         return self.openai.OpenAI(**kwargs)
+
+    def _initialize_async_client(self, **kwargs: Any) -> Any:
+        return self.openai.AsyncOpenAI(**kwargs)
 
 
 class AzureOpenAIEmbeddings(BaseOpenAIEmbeddings):
@@ -105,8 +149,11 @@ class AzureOpenAIEmbeddings(BaseOpenAIEmbeddings):
 
     Args:
         model (str): The name of the Azure OpenAI embedding model to use. Defaults to "text-embedding-ada-002".
-        kwargs: All other parameters will be passed to the openai.AzureOpenAI init.
+        kwargs: All other parameters will be passed to the openai.AzureOpenAI and openai.AsyncAzureOpenAI init.
     """
 
     def _initialize_client(self, **kwargs: Any) -> Any:
         return self.openai.AzureOpenAI(**kwargs)
+
+    def _initialize_async_client(self, **kwargs: Any) -> Any:
+        return self.openai.AsyncAzureOpenAI(**kwargs)
