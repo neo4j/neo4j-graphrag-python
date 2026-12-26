@@ -6,6 +6,10 @@
 
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.
 
+### Fixed
+
+- Fixed `async_upsert_vector` and `async_upsert_vector_on_relationship` sending the parameters `node_id` and `rel_id` while the queries expect `node_element_id` and `rel_element_id`, which made every call fail with a missing parameter error.
+
 ## 1.24.0
 
 ### Added
