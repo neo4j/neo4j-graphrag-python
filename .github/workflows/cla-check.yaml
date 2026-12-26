@@ -1,9 +1,6 @@
 name: "CLA Check"
 
-on:
-  pull_request_target:
-    branches:
-      - main
+on: pull_request_target
 
 jobs:
   cla-check:
