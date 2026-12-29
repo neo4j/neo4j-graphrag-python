@@ -182,6 +182,7 @@ def test_simple_kg_pipeline_config_automatic_schema(
     schema = config._get_schema()
     assert isinstance(schema, SchemaFromTextExtractor)
     assert schema._llm == llm
+    assert schema.max_input_chars == 100_000
     assert schema.use_structured_output is False
 
 
@@ -314,7 +315,7 @@ def test_simple_kg_pipeline_config_connections_from_file() -> None:
     assert len(connections) == 7
     expected_connections = [
         ("file_loader", "splitter"),
-        ("file_loader", "schema"),
+        ("splitter", "schema"),
         ("schema", "extractor"),
         ("splitter", "chunk_embedder"),
         ("chunk_embedder", "extractor"),
@@ -325,14 +326,26 @@ def test_simple_kg_pipeline_config_connections_from_file() -> None:
         assert (actual.start, actual.end) == expected
 
 
+@pytest.mark.parametrize("from_file", [True, False])
+def test_simple_kg_pipeline_config_automatic_schema_uses_splitter(
+    from_file: bool,
+) -> None:
+    config = SimpleKGPipelineConfig(from_file=from_file)
+    schema_edges = [c for c in config._get_connections() if c.end == "schema"]
+    assert len(schema_edges) == 1
+    assert schema_edges[0].start == "splitter"
+    assert schema_edges[0].input_config == {"text": "splitter.chunks"}
+
+
 def test_simple_kg_pipeline_config_connections_from_text() -> None:
     config = SimpleKGPipelineConfig(
         from_file=False,
         perform_entity_resolution=False,
     )
     connections = config._get_connections()
-    assert len(connections) == 5
+    assert len(connections) == 6
     expected_connections = [
+        ("splitter", "schema"),
         ("schema", "extractor"),
         ("splitter", "chunk_embedder"),
         ("chunk_embedder", "extractor"),
@@ -352,7 +365,7 @@ def test_simple_kg_pipeline_config_connections_with_er() -> None:
     assert len(connections) == 8
     expected_connections = [
         ("file_loader", "splitter"),
-        ("file_loader", "schema"),
+        ("splitter", "schema"),
         ("schema", "extractor"),
         ("splitter", "chunk_embedder"),
         ("chunk_embedder", "extractor"),
@@ -375,7 +388,7 @@ def test_simple_kg_pipeline_config_run_params_from_text_text() -> None:
     config = SimpleKGPipelineConfig(from_file=False)
     run_params = config.get_run_params({"text": "my text"})
     assert run_params["splitter"] == {"text": "my text"}
-    assert run_params["schema"] == {"text": "my text"}
+    assert "schema" not in run_params
     assert run_params["extractor"]["document_info"]["path"] == "document.txt"
 
 

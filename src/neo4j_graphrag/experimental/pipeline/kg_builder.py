@@ -41,7 +41,7 @@ from neo4j_graphrag.experimental.pipeline.types.schema import (
 )
 from neo4j_graphrag.generation.prompts import ERExtractionTemplate
 from neo4j_graphrag.llm.base import LLMInterface
-from neo4j_graphrag.components.schema import GraphSchema
+from neo4j_graphrag.components.schema import DEFAULT_SCHEMA_MAX_INPUT_CHARS, GraphSchema
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,9 @@ class SimpleKGPipeline:
             .. deprecated:: 1.7.1
                 Use schema instead
 
+        schema_max_input_chars (Optional[int]): Maximum characters for automatic schema
+            extraction. Defaults to 100,000. Set to None to disable sampling.
+            Entity and relation extraction still processes every chunk.
         from_file (bool): Determines whether to include a file loader in the pipeline.
                          If True, expects `file_path` input in `run` methods (PDF or Markdown).
                          If False, expects `text` input in `run` methods.
@@ -122,6 +125,7 @@ class SimpleKGPipeline:
         perform_entity_resolution: bool = True,
         lexical_graph_config: Optional[LexicalGraphConfig] = None,
         neo4j_database: Optional[str] = None,
+        schema_max_input_chars: Optional[int] = DEFAULT_SCHEMA_MAX_INPUT_CHARS,
     ):
         if from_pdf is not None:
             warnings.warn(
@@ -154,6 +158,7 @@ class SimpleKGPipeline:
                     relations=relations or [],
                     potential_schema=potential_schema,
                     schema=schema,
+                    schema_max_input_chars=schema_max_input_chars,
                     from_file=from_file,
                     file_loader=ComponentType(file_loader) if file_loader else None,
                     kg_writer=ComponentType(kg_writer) if kg_writer else None,

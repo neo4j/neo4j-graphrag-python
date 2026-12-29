@@ -49,6 +49,7 @@ from neo4j_graphrag.components.resolver import (
     SinglePropertyExactMatchResolver,
 )
 from neo4j_graphrag.components.schema import (
+    DEFAULT_SCHEMA_MAX_INPUT_CHARS,
     SchemaBuilder,
     GraphSchema,
     SchemaFromTextExtractor,
@@ -125,6 +126,9 @@ class SimpleKGPipelineConfig(TemplatePipelineConfig):
     relations: Sequence[RelationInputType] = []
     potential_schema: Optional[list[tuple[str, str, str]]] = None
     schema_: Optional[GraphSchema] = Field(default=None, alias="schema")
+    schema_max_input_chars: Optional[int] = Field(
+        default=DEFAULT_SCHEMA_MAX_INPUT_CHARS, gt=0
+    )
     on_error: OnError = OnError.IGNORE
     prompt_template: Union[ERExtractionTemplate, str] = ERExtractionTemplate()
     perform_entity_resolution: bool = True
@@ -257,6 +261,7 @@ class SimpleKGPipelineConfig(TemplatePipelineConfig):
             return SchemaFromTextExtractor(
                 llm=llm,
                 use_structured_output=llm.supports_structured_output,
+                max_input_chars=self.schema_max_input_chars,
             )
         return SchemaBuilder()
 
@@ -332,34 +337,25 @@ class SimpleKGPipelineConfig(TemplatePipelineConfig):
                 )
             )
 
-            # handle automatic schema extraction
-            if not self.has_user_provided_schema():
-                connections.append(
-                    ConnectionDefinition(
-                        start="file_loader",
-                        end="schema",
-                        input_config={"text": "file_loader.text"},
-                    )
+        if not self.has_user_provided_schema():
+            connections.append(
+                ConnectionDefinition(
+                    start="splitter",
+                    end="schema",
+                    input_config={"text": "splitter.chunks"},
                 )
+            )
 
-            connections.append(
-                ConnectionDefinition(
-                    start="schema",
-                    end="extractor",
-                    input_config={
-                        "schema": "schema",
-                        "document_info": "file_loader.document_info",
-                    },
-                )
+        extractor_inputs = {"schema": "schema"}
+        if self.from_file:
+            extractor_inputs["document_info"] = "file_loader.document_info"
+        connections.append(
+            ConnectionDefinition(
+                start="schema",
+                end="extractor",
+                input_config=extractor_inputs,
             )
-        else:
-            connections.append(
-                ConnectionDefinition(
-                    start="schema",
-                    end="extractor",
-                    input_config={"schema": "schema"},
-                )
-            )
+        )
         connections.append(
             ConnectionDefinition(
                 start="splitter",
@@ -435,9 +431,6 @@ class SimpleKGPipelineConfig(TemplatePipelineConfig):
                     "Expected 'text' argument when 'from_file' is False."
                 )
             run_params["splitter"]["text"] = text
-            # Add full text to schema component for automatic schema extraction
-            if not self.has_user_provided_schema():
-                run_params["schema"]["text"] = text
             run_params["extractor"]["document_info"] = dict(
                 path=user_input.get(
                     "file_path",
