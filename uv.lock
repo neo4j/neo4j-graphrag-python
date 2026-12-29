@@ -770,7 +770,7 @@ wheels = [
 
 [[package]]
 name = "cohere"
-version = "7.3.2"
+version = "7.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastavro", version = "1.12.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -783,9 +783,9 @@ dependencies = [
     { name = "types-requests" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/28/4b/82434cb3c221b6be27c582cd636486b1be5c6f6fbc79a66eb6e366ead8ee/cohere-7.3.2.tar.gz", hash = "sha256:b75e17dff0d5d65fe9af80e86292f2f7081018d00b1bdddf3d13aa046836fe64", size = 222617, upload-time = "2026-11-19T15:32:00.477Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/39/8b/729fe86a6219a751886cc7e13ef893a8226211a84a8f10c9a5ef9d46640f/cohere-7.4.0.tar.gz", hash = "sha256:81755ea7568e11278102bcf49089d612d080cfca55c69636e913053c01a603b2", size = 228724, upload-time = "2026-12-15T16:25:21.634Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/90/8b/3b60e8991765e02af8fb3e7c75cc6ec3c1b324891876d12036b4c2c3e935/cohere-7.3.2-py3-none-any.whl", hash = "sha256:606efe69b318f6b0b841a20e947fd9615946b3e56c1152e7a9036b3146a0f32d", size = 376321, upload-time = "2026-11-19T15:31:58.832Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/52/cedfe55ce3cd54e987424e4a625eef899cfde8c4b7a5f7c8119b743cfe18/cohere-7.4.0-py3-none-any.whl", hash = "sha256:10b47d787c5bec8e37515e3330723833da04533d4e3f30aec3ba34fd3a942b82", size = 390689, upload-time = "2026-12-15T16:25:20.011Z" },
 ]
 
 [[package]]
@@ -4268,7 +4268,7 @@ dev = [
 requires-dist = [
     { name = "anthropic", marker = "extra == 'anthropic'", specifier = ">=0.77.0,<2.0.0" },
     { name = "boto3", marker = "extra == 'bedrock'", specifier = ">=1.35.0,<2.0.0" },
-    { name = "cohere", marker = "extra == 'cohere'", specifier = ">=5.9.0,<7.4.0" },
+    { name = "cohere", marker = "extra == 'cohere'", specifier = ">=5.9.0,<8.0.0" },
     { name = "fsspec", specifier = ">=2024.12.0,<2027.0.0" },
     { name = "google-cloud-aiplatform", marker = "extra == 'google'", specifier = ">=1.66.0,<3.0.0" },
     { name = "google-genai", marker = "extra == 'google-genai'", specifier = ">=1.62.0,<3.0.0" },
