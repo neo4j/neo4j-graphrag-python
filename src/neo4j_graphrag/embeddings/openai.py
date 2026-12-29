@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import abc
+import asyncio
 from typing import TYPE_CHECKING, Any, Optional
 
 from neo4j_graphrag.embeddings.base import Embedder
@@ -37,7 +38,7 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
     """
 
     client: openai.OpenAI
-    async_client: openai.AsyncOpenAI
+    async_client: Optional[openai.AsyncOpenAI]
 
     def __init__(
         self,
@@ -67,13 +68,13 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
         """
         pass
 
-    @abc.abstractmethod
     def _initialize_async_client(self, **kwargs: Any) -> Any:
         """
         Initialize the async OpenAI client.
-        Must be implemented by subclasses.
+        Subclasses should override this method to support native async calls;
+        when omitted, async_embed_query falls back to embed_query via asyncio.to_thread.
         """
-        pass
+        return None
 
     @rate_limit_handler
     def embed_query(self, text: str, **kwargs: Any) -> list[float]:
@@ -104,6 +105,8 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
             text (str): The text to generate an embedding for.
             **kwargs (Any): Additional arguments to pass to the OpenAI embedding generation function.
         """
+        if self.async_client is None:
+            return await asyncio.to_thread(self.embed_query, text, **kwargs)
         try:
             response = await self.async_client.embeddings.create(
                 input=text, model=self.model, **kwargs
@@ -117,8 +120,11 @@ class BaseOpenAIEmbeddings(Embedder, abc.ABC):
 
     async def aclose(self) -> None:
         """Close both the sync and async OpenAI clients."""
-        self.client.close()
-        await self.async_client.close()
+        try:
+            self.client.close()
+        finally:
+            if self.async_client is not None:
+                await self.async_client.close()
 
     @property
     def embedding_model_name(self) -> str:

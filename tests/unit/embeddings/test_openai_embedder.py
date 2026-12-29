@@ -16,12 +16,12 @@ import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
-import httpx
 import openai
 import pytest
 from tenacity import RetryError
 from neo4j_graphrag.embeddings.openai import (
     AzureOpenAIEmbeddings,
+    BaseOpenAIEmbeddings,
     OpenAIEmbeddings,
 )
 from neo4j_graphrag.exceptions import EmbeddingsGenerationError
@@ -324,6 +324,7 @@ async def test_openai_embedder_async_concurrent_execution() -> None:
 
 def test_openai_embedder_routes_sync_http_client() -> None:
     """Sync httpx.Client must only be passed to the sync OpenAI client."""
+    httpx = pytest.importorskip("httpx")
     mock_openai = get_mock_openai()
     with httpx.Client() as http_client:
         with patch.dict("sys.modules", {"openai": mock_openai}):
@@ -336,6 +337,7 @@ def test_openai_embedder_routes_sync_http_client() -> None:
 @pytest.mark.asyncio
 async def test_openai_embedder_routes_async_http_client() -> None:
     """Async httpx.AsyncClient must only be passed to the async OpenAI client."""
+    httpx = pytest.importorskip("httpx")
     mock_openai = get_mock_openai()
     async with httpx.AsyncClient() as async_http_client:
         with patch.dict("sys.modules", {"openai": mock_openai}):
@@ -360,3 +362,40 @@ async def test_openai_embedder_aclose() -> None:
 
     mock_openai.OpenAI.return_value.close.assert_called_once()
     mock_async_close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_openai_embedder_aclose_closes_async_when_sync_raises() -> None:
+    """aclose() must still close the async client even if sync close raises."""
+    mock_openai = get_mock_openai()
+    mock_openai.OpenAI.return_value.close.side_effect = RuntimeError("sync close boom")
+    mock_async_close = AsyncMock()
+    mock_openai.AsyncOpenAI.return_value.close = mock_async_close
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = OpenAIEmbeddings(api_key="my key")
+        with pytest.raises(RuntimeError, match="sync close boom"):
+            await embedder.aclose()
+
+    mock_async_close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_base_openai_embedder_subclass_without_async_client() -> None:
+    """External subclasses overriding only _initialize_client remain compatible."""
+    mock_openai = get_mock_openai()
+    mock_openai.OpenAI.return_value.embeddings.create.return_value = MagicMock(
+        data=[MagicMock(embedding=[7.0, 8.0])]
+    )
+
+    class LegacyCustomEmbeddings(BaseOpenAIEmbeddings):
+        def _initialize_client(self, **kwargs: Any) -> Any:
+            return self.openai.OpenAI(**kwargs)
+
+    with patch.dict("sys.modules", {"openai": mock_openai}):
+        embedder = LegacyCustomEmbeddings(api_key="my key")
+        res = await embedder.async_embed_query("my text")
+        await embedder.aclose()
+
+    assert res == [7.0, 8.0]
+    mock_openai.OpenAI.return_value.close.assert_called_once()
