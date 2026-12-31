@@ -40,7 +40,7 @@ async def main() -> Neo4jGraph:
     """
     load_dotenv()
     # Initialize LLM - no response_format in constructor!
-    llm = VertexAILLM(model_name="gemini-2.5-flash")
+    llm = VertexAILLM(model_name="gemini-3.8-flash")
 
     # llm = OpenAILLM(
     #     model_name="gpt-5-mini",
