@@ -163,6 +163,7 @@ class VectorRetriever(Retriever):
         top_k: int = 5,
         effective_search_ratio: int = 1,
         filters: Optional[dict[str, Any]] = None,
+        score_threshold: Optional[float] = None,
     ) -> RawSearchResult:
         """Get the top_k nearest neighbor embeddings for either provided query_vector or query_text.
         See the following documentation for more details:
@@ -179,6 +180,8 @@ class VectorRetriever(Retriever):
             effective_search_ratio (int): Controls the candidate pool size by multiplying top_k to balance query accuracy and performance.
                 Defaults to 1.
             filters (Optional[dict[str, Any]]): Filters for metadata pre-filtering. Defaults to None.
+            score_threshold (Optional[float]): Minimum similarity score. Results below it are dropped
+                right after the index lookup, before any retrieval query runs. Defaults to None.
 
         Raises:
             SearchValidationError: If validation of the input arguments fail.
@@ -194,6 +197,7 @@ class VectorRetriever(Retriever):
                 top_k=top_k,
                 effective_search_ratio=effective_search_ratio,
                 filters=filters,
+                score_threshold=score_threshold,
             )
         except ValidationError as e:
             raise SearchValidationError(e.errors()) from e
@@ -247,6 +251,7 @@ class VectorRetriever(Retriever):
                 index_name=self.index_name,
                 node_label=self._node_label or "",
                 filter_classification=filter_cls,
+                score_threshold=score_threshold,
             )
             query_tail = get_query_tail(
                 return_properties=self.return_properties,
@@ -274,6 +279,7 @@ class VectorRetriever(Retriever):
                 embedding_node_property=self._embedding_node_property,
                 embedding_dimension=self._embedding_dimension,
                 filters=filters,
+                score_threshold=score_threshold,
             )
         parameters.update(search_params)
 
@@ -301,6 +307,7 @@ class VectorRetriever(Retriever):
                     embedding_node_property=self._embedding_node_property,
                     embedding_dimension=self._embedding_dimension,
                     filters=filters,
+                    score_threshold=score_threshold,
                 )
                 parameters.update(search_params)
                 records, _, _ = self.driver.execute_query(
@@ -403,6 +410,7 @@ class VectorCypherRetriever(Retriever):
         effective_search_ratio: int = 1,
         query_params: Optional[dict[str, Any]] = None,
         filters: Optional[dict[str, Any]] = None,
+        score_threshold: Optional[float] = None,
     ) -> RawSearchResult:
         """Get the top_k nearest neighbor embeddings for either provided query_vector or query_text.
         See the following documentation for more details:
@@ -420,6 +428,8 @@ class VectorCypherRetriever(Retriever):
                 Defaults to 1.
             query_params (Optional[dict[str, Any]]): Parameters for the Cypher query. Defaults to None.
             filters (Optional[dict[str, Any]]): Filters for metadata pre-filtering. Defaults to None.
+            score_threshold (Optional[float]): Minimum similarity score. Results below it are dropped
+                right after the index lookup, before any retrieval query runs. Defaults to None.
 
         Raises:
             SearchValidationError: If validation of the input arguments fail.
@@ -436,6 +446,7 @@ class VectorCypherRetriever(Retriever):
                 effective_search_ratio=effective_search_ratio,
                 query_params=query_params,
                 filters=filters,
+                score_threshold=score_threshold,
             )
         except ValidationError as e:
             raise SearchValidationError(e.errors()) from e
@@ -494,6 +505,7 @@ class VectorCypherRetriever(Retriever):
                 index_name=self.index_name,
                 node_label=self._node_label or "",
                 filter_classification=filter_cls,
+                score_threshold=score_threshold,
             )
             query_tail = get_query_tail(
                 retrieval_query=self.retrieval_query,
@@ -507,6 +519,7 @@ class VectorCypherRetriever(Retriever):
                 embedding_node_property=self._embedding_node_property,
                 embedding_dimension=self._embedding_dimension,
                 filters=filters,
+                score_threshold=score_threshold,
             )
         parameters.update(search_params)
 
@@ -536,6 +549,7 @@ class VectorCypherRetriever(Retriever):
                     embedding_node_property=self._embedding_node_property,
                     embedding_dimension=self._embedding_dimension,
                     filters=filters,
+                    score_threshold=score_threshold,
                 )
                 parameters.update(search_params)
                 records, _, _ = self.driver.execute_query(

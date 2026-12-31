@@ -144,3 +144,30 @@ def test_vector_retriever_filters(driver: Driver) -> None:
     for result in results.items:
         assert isinstance(result, RetrieverResultItem)
         # assert result.node["int_property"] > 2
+
+
+@pytest.mark.usefixtures("setup_neo4j_for_retrieval")
+def test_vector_retriever_score_threshold(driver: Driver) -> None:
+    retriever = VectorRetriever(driver, "vector-index-name")
+
+    # every score is within [0, 1], so 0.0 keeps everything and 1.01 drops everything
+    results = retriever.search(
+        query_vector=[1.0 for _ in range(1536)], top_k=5, score_threshold=0.0
+    )
+    assert len(results.items) == 5
+
+    results = retriever.search(
+        query_vector=[1.0 for _ in range(1536)], top_k=5, score_threshold=1.01
+    )
+    assert len(results.items) == 0
+
+
+@pytest.mark.usefixtures("setup_neo4j_for_retrieval")
+def test_vector_cypher_retriever_score_threshold(driver: Driver) -> None:
+    retrieval_query = "MATCH (node)-[:AUTHORED_BY]->(author:Author) RETURN author.name"
+    retriever = VectorCypherRetriever(driver, "vector-index-name", retrieval_query)
+
+    results = retriever.search(
+        query_vector=[1.0 for _ in range(1536)], top_k=5, score_threshold=1.01
+    )
+    assert len(results.items) == 0

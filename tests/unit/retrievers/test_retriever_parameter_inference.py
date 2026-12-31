@@ -253,6 +253,7 @@ class TestRealRetrieverParameterInference:
                 "top_k",
                 "effective_search_ratio",
                 "filters",
+                "score_threshold",
             }
             assert set(properties.keys()) == expected_params
 
@@ -262,6 +263,7 @@ class TestRealRetrieverParameterInference:
             assert properties["top_k"].type == ParameterType.INTEGER
             assert properties["effective_search_ratio"].type == ParameterType.INTEGER
             assert properties["filters"].type == ParameterType.OBJECT
+            assert properties["score_threshold"].type == ParameterType.NUMBER
 
             # Check that default descriptions are used when no custom descriptions provided
             assert properties["query_vector"].description == "Parameter query_vector"
@@ -295,6 +297,7 @@ class TestRealRetrieverParameterInference:
                 "effective_search_ratio",
                 "query_params",
                 "filters",
+                "score_threshold",
             }
             assert set(properties.keys()) == expected_params
 

@@ -723,6 +723,37 @@ using the `return_properties` parameter:
     )
 
 
+Score Threshold
+---------------
+
+By default the retriever always returns `top_k` results, however weak the match.
+To drop results below a minimum similarity score, pass `score_threshold`:
+
+.. code:: python
+
+    query_text = "How do I do similarity search in Neo4j?"
+    retriever_result = retriever.search(
+        query_text=query_text, top_k=5, score_threshold=0.8
+    )
+
+The threshold is applied after the `top_k` nearest neighbors are found, so the search
+returns at most `top_k` results and possibly none. Neo4j vector index scores lie between
+0 and 1 for both cosine and euclidean similarity.
+
+`score_threshold` is supported by the `VectorRetriever` and the `VectorCypherRetriever`.
+For the `VectorCypherRetriever`, results are filtered before the `retrieval_query` runs,
+so the graph traversal only starts from nodes that passed the threshold.
+
+It can also be set through `retriever_config` when using `GraphRAG`:
+
+.. code:: python
+
+    response = rag.search(
+        query_text=query_text,
+        retriever_config={"top_k": 5, "score_threshold": 0.8},
+    )
+
+
 Pre-Filters
 -----------
 
