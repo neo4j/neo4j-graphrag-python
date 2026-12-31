@@ -100,6 +100,7 @@ The scripts below demonstrate how to get started with the package and make use o
 To run these examples, ensure that you have a Neo4j instance up and running and update the `NEO4J_URI`, `NEO4J_USERNAME`, and `NEO4J_PASSWORD` variables in each script with the details of your Neo4j instance.
 For the examples, make sure to export your OpenAI key as an environment variable named `OPENAI_API_KEY`.
 Additional examples are available in the `examples` folder.
+For an example with local embeddings and no OpenAI key, see [code search with test traversal](examples/retrieve/code_search_with_papr.py).
 
 ### Knowledge Graph Construction
 
