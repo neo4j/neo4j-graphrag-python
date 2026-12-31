@@ -95,7 +95,7 @@ fuzzy-matching = ["rapidfuzz>=3.12.2,<4.1.0"]
 dev = [
     "urllib3<3",
     "ruff>=0.3.0,<0.18.0",
-    "mypy>=1.10.0,<2.5.0",
+    "mypy>=1.10.0,<3.0.0",
     "pytest>=9.0.3,<9.3.0",
     "coverage>=7.4.3,<8.0.0",
     "pytest-asyncio>=1.0.0,<2.0.0",
