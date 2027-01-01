@@ -83,6 +83,12 @@ def test_invalid_chunk_overlap() -> None:
     assert "chunk_overlap must be strictly less than chunk_size" in str(excinfo)
 
 
+def test_negative_chunk_overlap() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        FixedSizeSplitter(10, -5)
+    assert "chunk_overlap must be greater than or equal to 0" in str(excinfo)
+
+
 def test_invalid_chunk_size() -> None:
     with pytest.raises(ValueError) as excinfo:
         FixedSizeSplitter(0, 0)
