@@ -246,3 +246,18 @@ async def test_no_infinite_loop_on_long_word_without_spaces() -> None:
     assert len(result.chunks) > 0
     for chunk in result.chunks:
         assert len(chunk.text) > 0
+
+
+@pytest.mark.asyncio
+async def test_chunk_starts_on_whole_word_after_clean_boundary() -> None:
+    """
+    When a chunk ends at a space, no word was cut, so the start of the next
+    chunk must still be moved back to the beginning of its word.
+    """
+    text = "one two three four five six seven eight nine ten"
+    splitter = FixedSizeSplitter(chunk_size=10, chunk_overlap=4, approximate=True)
+    result = await splitter.run(text)
+
+    words = text.split()
+    first_words = [chunk.text.split()[0] for chunk in result.chunks]
+    assert [word for word in first_words if word not in words] == []
