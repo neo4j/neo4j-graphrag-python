@@ -134,7 +134,11 @@ class FixedSizeSplitter(TextSplitter):
                 end = _adjust_chunk_end(text, start, approximate_end)
                 # when avoiding splitting words in the middle is not possible, revert to
                 # initial chunk end and skip adjusting next chunk start
-                skip_adjust_chunk_start = end == approximate_end
+                skip_adjust_chunk_start = (
+                    end < text_length
+                    and not text[end].isspace()
+                    and not text[end - 1].isspace()
+                )
             else:
                 # apply fixed size splitting with possibly words cut in half at chunk
                 # boundaries

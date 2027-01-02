@@ -6,6 +6,10 @@
 
 - Changed internal column names in ParquetFormatter to avoid collisions with real properties.
 
+### Fixed
+
+- Fixed `FixedSizeSplitter` (with `approximate=True`) starting a chunk in the middle of a word when the previous chunk ended at a space.
+
 ## 1.24.0
 
 ### Added
